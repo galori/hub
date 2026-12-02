@@ -48,6 +48,8 @@ private struct HotkeyDaemonStatus: Codable {
     var recoveryHistory: [HotkeyRecoveryEvent] = []
     var lastRecoverySample: String?
     var lastRecoveryError: String?
+    var passthroughState = "off"
+    var passthroughApp: String?
 }
 
 private final class HubHotkeyDaemon {
@@ -55,6 +57,7 @@ private final class HubHotkeyDaemon {
     private let recoveryQueue = DispatchQueue(label: "sh.hub.hotkeyd.recovery", qos: .utility)
     private let fullscreenQueue = DispatchQueue(label: "sh.hub.hotkeyd.fullscreen", qos: .userInitiated)
     private let overlayQueue = DispatchQueue(label: "sh.hub.hotkeyd.overlay")
+    private let passthroughQueue = DispatchQueue(label: "sh.hub.hotkeyd.passthrough")
     private let fullscreenGate = DispatchSemaphore(value: 1)
     private let statusLock = NSLock()
     private let eventLoopLock = NSLock()
@@ -97,6 +100,7 @@ private final class HubHotkeyDaemon {
         }
         installControlSocket()
         installWorkspaceNotifications()
+        installPassthroughObserver()
         installTerminationSignal()
         startListenerThread()
         startHealthTimer()
@@ -174,6 +178,7 @@ private final class HubHotkeyDaemon {
             self?.heartbeatBar()
             self?.checkBarHealth()
             self?.checkListenerHealth()
+            self?.syncPassthroughState()
             self?.publishStatus()
         }
         timer.resume()
@@ -343,6 +348,12 @@ private final class HubHotkeyDaemon {
             return Unmanaged.passUnretained(event)
         }
 
+        // Passthrough: the remote Mac gets every key, so local Shift gestures stay quiet.
+        if statusSnapshot().passthroughState != PassthroughState.off.rawValue {
+            _ = gestureRecognizer.reset()
+            return Unmanaged.passUnretained(event)
+        }
+
         let rawFlags = UInt64(event.flags.rawValue)
         let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
         let otherModifierDown = !event.flags.intersection([
@@ -358,6 +369,75 @@ private final class HubHotkeyDaemon {
         )
         enqueueGestureActions(gestureRecognizer.process(gestureEvent))
         return Unmanaged.passUnretained(event)
+    }
+
+    // MARK: Passthrough
+
+    private func installPassthroughObserver() {
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                           object: nil, queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            self?.passthroughQueue.async { self?.evaluatePassthrough(frontmost: app?.bundleIdentifier) }
+        }
+        center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) {
+            [weak self] _ in
+            let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            self?.passthroughQueue.async { self?.evaluatePassthrough(frontmost: bundleID) }
+        }
+        let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        passthroughQueue.async { [weak self] in self?.evaluatePassthrough(frontmost: bundleID) }
+    }
+
+    private func passthroughApps() -> [String] {
+        let path = HotkeyPaths.configDirectory + "/passthrough_apps.json"
+        if let data = FileManager.default.contents(atPath: path),
+           let apps = PassthroughPolicy.parseApps(data) {
+            return apps
+        }
+        return PassthroughPolicy.defaultApps
+    }
+
+    private func readPassthroughState() -> PassthroughState {
+        let raw = (try? String(contentsOfFile: HotkeyPaths.runtimeDirectory + "/passthrough",
+                               encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return PassthroughState(rawValue: raw) ?? .off
+    }
+
+    // Keeps the tap's cached state in step with changes made by `hub passthrough`.
+    private func syncPassthroughState() {
+        let state = readPassthroughState().rawValue
+        mutateStatus { $0.passthroughState = state }
+    }
+
+    private func evaluatePassthrough(frontmost: String?) {
+        let current = readPassthroughState()
+        let result = PassthroughPolicy.decide(frontmost: frontmost,
+                                              apps: passthroughApps(),
+                                              state: current)
+        mutateStatus {
+            $0.passthroughApp = frontmost
+            $0.passthroughState = result.state.rawValue
+        }
+        guard result.state != current else { return }
+        runHubCommand(["passthrough", "set", result.state.rawValue])
+    }
+
+    private func runHubCommand(_ arguments: [String]) {
+        guard let script = hubScriptPath(),
+              FileManager.default.isExecutableFile(atPath: script) else { return }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: script)
+        process.arguments = arguments
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
+        guard (try? process.run()) != nil else { return }
+        if exited.wait(timeout: .now() + 3) != .success {
+            process.terminate()
+        }
     }
 
     private func resetGestureState() {

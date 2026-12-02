@@ -226,6 +226,10 @@ run = ['exec-and-forget __HUB_SCRIPT__ nudge-float-window $AEROSPACE_WINDOW_ID']
     ctrl-alt-shift-f = 'exec-and-forget __HUB_SCRIPT__ fullscreen toggle'
     ctrl-alt-f = 'fullscreen'
 
+    # hub: hand every hotkey to the remote Mac (Screen Sharing). Hub Hotkeys also
+    # does this by itself while a listed remote-desktop app is frontmost.
+    ctrl-alt-shift-cmd-p = 'exec-and-forget __HUB_SCRIPT__ passthrough on'
+
     alt-backtick = 'focus --boundaries workspace --boundaries-action wrap-around-the-workspace dfs-next'
     alt-shift-backtick = 'focus --boundaries workspace --boundaries-action wrap-around-the-workspace dfs-prev'
     alt-ctrl-esc = 'focus-back-and-forth'
@@ -243,3 +247,9 @@ run = ['exec-and-forget __HUB_SCRIPT__ nudge-float-window $AEROSPACE_WINDOW_ID']
     alt-shift-j = ['join-with down', 'mode main', 'exec-and-forget /bin/sh -c "rm -f /tmp/hub_service_mode && __HUB_SCRIPT__ bar-refresh"']
     alt-shift-k = ['join-with up', 'mode main', 'exec-and-forget /bin/sh -c "rm -f /tmp/hub_service_mode && __HUB_SCRIPT__ bar-refresh"']
     alt-shift-l = ['join-with right', 'mode main', 'exec-and-forget /bin/sh -c "rm -f /tmp/hub_service_mode && __HUB_SCRIPT__ bar-refresh"']
+
+
+# hub: passthrough mode has no bindings, so every key reaches the focused app
+# (for example Screen Sharing). The escape key is the only binding.
+[mode.passthrough.binding]
+    ctrl-alt-shift-cmd-p = ['mode main', 'exec-and-forget __HUB_SCRIPT__ passthrough off']

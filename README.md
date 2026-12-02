@@ -93,6 +93,16 @@ hub hotkeys request-access
 hub hotkeys status
 ```
 
+### Screen Sharing
+
+While Screen Sharing (or another app in `~/.config/hub/passthrough_apps.json`) is the frontmost app, Hub switches AeroSpace to an empty `passthrough` mode and ignores its Shift gestures, so every hotkey goes to the remote Mac. Focus any other app and Hub hotkeys come back. Run Hub on both Macs.
+
+```sh
+hub passthrough on|off|toggle|status
+```
+
+`ctrl-alt-shift-cmd-p` turns passthrough on by hand, and is the escape key while it is on. The Hub Bar shows a `P` pill while passthrough is active.
+
 ### Stop the environment
 
 ```sh

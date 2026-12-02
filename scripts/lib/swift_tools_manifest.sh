@@ -16,7 +16,7 @@ SWIFT_TOOLS_MANIFEST=(
     "command_palette|command_palette.swift|theme.swift"
     "log_viewer|log_viewer.swift|theme.swift"
     "hub_bar|hub_bar.swift|theme.swift,hotkey_protocol.swift"
-    "hub_hotkeyd|hub_hotkeyd.swift|hotkey_protocol.swift,hotkey_gesture.swift,hotkey_recovery_policy.swift"
+    "hub_hotkeyd|hub_hotkeyd.swift|hotkey_protocol.swift,hotkey_gesture.swift,hotkey_recovery_policy.swift,hotkey_passthrough_policy.swift"
     "browser_ctl|browser_ctl.swift|"
     "spatial_order|spatial_order.swift|"
     "float_nudge|float_nudge.swift|"

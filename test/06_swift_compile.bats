@@ -56,6 +56,7 @@ compile_hotkeyd() {
         "$LIB_DIR/hotkey_protocol.swift" \
         "$LIB_DIR/hotkey_gesture.swift" \
         "$LIB_DIR/hotkey_recovery_policy.swift" \
+        "$LIB_DIR/hotkey_passthrough_policy.swift" \
         "$COMPILE_OUT/main.swift" 2>&1
 }
 
