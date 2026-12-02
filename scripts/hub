@@ -155,7 +155,7 @@ print_usage() {
     echo "  apps          Manage configured app launcher slots (list/add/edit/remove/reset)"
     echo "  actions       Manage custom actions shown in the Hub Bar overlay"
   echo "  open          Open configured apps in current workspace"
-    echo "  app-switcher  Cmd-Tab-style cycle over launch-bar apps and custom actions (Alt-N; hold Alt, tap N)"
+    echo "  app-switcher  Cmd-Tab-style cycle over launch-bar apps and custom actions (Alt-N; hold Alt, tap N, Shift+N to go back)"
     echo "  palette       Fuzzy-search modal to jump to a workspace by name/id (Ctrl-Alt-P)"
     echo "  keys          List all AeroSpace key bindings (main and service mode)"
     echo "  dashboard     Show status and key bindings in a full-screen modal"
@@ -443,10 +443,13 @@ progress_banner_stop()   { progress_stop; }
 # --- App switcher: Cmd-Tab-style cycle over the mini launch bar apps ---
 # First Alt-N press launches the Swift modal and blocks until the user releases
 # Option (commit) or presses Esc (cancel). Subsequent Alt-N presses while the
-# modal is up just signal it (SIGUSR1) to advance the highlight, then return.
-# The atomic mkdir lock both prevents a second modal and stores the modal's pid.
+# modal is up signal it (SIGUSR1) to advance the highlight; Alt-Shift-N signals
+# it (SIGUSR2) to step backwards. The atomic mkdir lock both prevents a second
+# modal and stores the modal's pid.
 cmd_app_switcher() {
     [[ -x "$APP_SWITCHER_BIN" ]] || return 0
+    local reverse=false
+    [[ "${1:-}" == "--reverse" ]] && reverse=true
     # Nothing configured (no apps, no actions) → nothing to switch between.
     local app_count action_count
     app_count="$([[ -f "$APPS_FILE" ]] && jq 'length' "$APPS_FILE" 2>/dev/null || echo 0)"
@@ -464,7 +467,13 @@ cmd_app_switcher() {
             sleep 0.02
             tries=$((tries + 1))
         done
-        [[ -n "$pid" ]] && kill -USR1 "$pid" 2>/dev/null || true
+        if [[ -n "$pid" ]]; then
+            if [[ "$reverse" == "true" ]]; then
+                kill -USR2 "$pid" 2>/dev/null || true
+            else
+                kill -USR1 "$pid" 2>/dev/null || true
+            fi
+        fi
         return 0
     fi
 
@@ -477,7 +486,11 @@ cmd_app_switcher() {
 
     # We own the lock — run the modal to completion.
     rm -f "$APP_SWITCHER_RESULT"
-    "$APP_SWITCHER_BIN" &
+    if [[ "$reverse" == "true" ]]; then
+        "$APP_SWITCHER_BIN" --reverse &
+    else
+        "$APP_SWITCHER_BIN" &
+    fi
     local sw_pid=$!
     echo "$sw_pid" > "$APP_SWITCHER_LOCK_DIR/pid"
     wait "$sw_pid" 2>/dev/null || true

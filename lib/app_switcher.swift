@@ -5,8 +5,9 @@ import Cocoa
 // Invoked by `hub app-switcher` when the user presses Alt-N. Shows a horizontal
 // row of the launch-bar app icons with one highlighted. While the user keeps
 // Alt (Option) held, each subsequent Alt-N press re-invokes `hub`, which signals
-// this process (SIGUSR1) to advance the highlight. Releasing Alt commits the
-// highlighted app; Esc cancels.
+// this process (SIGUSR1) to advance the highlight. Alt-Shift-N signals SIGUSR2
+// to step backwards. Opening with `--reverse` starts on the last item. Releasing
+// Alt commits the highlighted app; Esc cancels.
 //
 // Result: writes the chosen 1-based slot number to APP_SWITCHER_RESULT,
 // or /tmp/hub-app-switcher-result as fallback, and exits 0 on commit.
@@ -17,6 +18,7 @@ let hubConfigDir = ProcessInfo.processInfo.environment["HUB_CONFIG_DIR"] ?? ("~/
 let appsPath = ProcessInfo.processInfo.environment["APPS_FILE"] ?? (hubConfigDir as NSString).appendingPathComponent("apps.json")
 let actionsPath = ProcessInfo.processInfo.environment["ACTIONS_FILE"] ?? (hubConfigDir as NSString).appendingPathComponent("actions.json")
 let iconsDir = ProcessInfo.processInfo.environment["ICONS_DIR"] ?? (hubConfigDir as NSString).appendingPathComponent("icons")
+let startsReversed = CommandLine.arguments.contains("--reverse")
 
 // ── App loading ──────────────────────────────────────────────────────────────
 
@@ -353,7 +355,7 @@ hintStack.addArrangedSubview(dimLabel("Hold"))
 hintStack.addArrangedSubview(KeycapView(text: "⌥ Alt"))
 hintStack.addArrangedSubview(dimLabel("+"))
 hintStack.addArrangedSubview(KeycapView(text: "N"))
-hintStack.addArrangedSubview(dimLabel("to cycle, release to launch"))
+hintStack.addArrangedSubview(dimLabel("to cycle · ⇧N back · release to launch"))
 
 wv.addSubview(hintStack)
 NSLayoutConstraint.activate([
@@ -377,7 +379,7 @@ func setHighlight(_ index: Int) {
         nameLabel.textColor   = TITLE_COLOR
     }
 }
-setHighlight(0)
+setHighlight(startsReversed ? count - 1 : 0)
 
 // ── Commit / cancel ───────────────────────────────────────────────────────────
 
@@ -399,12 +401,17 @@ func cancel() {
     NSApp.terminate(nil)
 }
 
-// ── SIGUSR1 to advance ────────────────────────────────────────────────────────
+// ── SIGUSR1 to advance, SIGUSR2 to step back ─────────────────────────────────
 
 signal(SIGUSR1, SIG_IGN)
 let sigSrc = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
 sigSrc.setEventHandler { setHighlight((selected + 1) % tileCount) }
 sigSrc.resume()
+
+signal(SIGUSR2, SIG_IGN)
+let backSigSrc = DispatchSource.makeSignalSource(signal: SIGUSR2, queue: .main)
+backSigSrc.setEventHandler { setHighlight((selected - 1 + tileCount) % tileCount) }
+backSigSrc.resume()
 
 // ── Key events ────────────────────────────────────────────────────────────────
 

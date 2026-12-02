@@ -118,7 +118,9 @@ run = ['exec-and-forget __HUB_SCRIPT__ nudge-float-window $AEROSPACE_WINDOW_ID']
     alt-m = 'workspace M'
     # alt-n opens the Cmd-Tab-style app switcher instead of jumping to workspace N.
     # Hold Alt and tap N to cycle the mini launch bar apps; release Alt to launch.
+    # Alt-Shift-N steps backwards through the same list (Shift+N while holding Alt).
     alt-n = 'exec-and-forget __HUB_SCRIPT__ app-switcher'
+    alt-shift-n = 'exec-and-forget __HUB_SCRIPT__ app-switcher --reverse'
     alt-o = 'workspace O'
     alt-p = 'workspace P'
     alt-q = 'workspace Q'
