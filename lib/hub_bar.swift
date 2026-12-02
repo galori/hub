@@ -330,6 +330,8 @@ struct HubBarState {
     var actions: [[String: String]] = []
     var repoPrefix: Bool = false
     var serviceMode: Bool = false
+    var passthroughMode: Bool = false
+    var indicatorMode: Bool { serviceMode || passthroughMode }
     var claudeAlert: Set<String> = []
     var claudeActive: Set<String> = []
     // Layout mode: shrink (default) = one row, binary-search label cap to fit.
@@ -402,6 +404,10 @@ struct HubBarState {
         }
         // service mode
         s.serviceMode = FileManager.default.fileExists(atPath: "/tmp/hub_service_mode")
+        let passthroughRaw = (try? String(contentsOfFile: HotkeyPaths.runtimeDirectory + "/passthrough",
+                                          encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        s.passthroughMode = passthroughRaw == "auto" || passthroughRaw == "manual"
 
         // claude states
         for ws in ALL_WS {
@@ -2085,8 +2091,8 @@ class HubBarWindow: NSWindow {
         // Service-mode pill: stays inline as a safety indicator (always visible).
         // Pinned to the right edge of row 0 — only built/shown when serviceMode is active.
         var servicePillTrailingX: CGFloat? = nil
-        if state.serviceMode {
-            let pill = makeServicePill()
+        if state.indicatorMode {
+            let pill = makeServicePill(label: state.serviceMode ? "S" : "P")
             pill.translatesAutoresizingMaskIntoConstraints = false
             pill.isHidden = false
             serviceModeLabel = pill
@@ -2349,7 +2355,7 @@ class HubBarWindow: NSWindow {
         layoutWorkspaceWidths(animated: animateWidths)
     }
 
-    func makeServicePill() -> NSView {
+    func makeServicePill(label: String = "S") -> NSView {
         let pill = NSView()
         pill.wantsLayer = true
         pill.layer?.backgroundColor = NSColor(argb: SERVICE_BG).cgColor
@@ -2357,7 +2363,7 @@ class HubBarWindow: NSWindow {
         pill.layer?.masksToBounds = true
         pill.heightAnchor.constraint(equalToConstant: pillH).isActive = true
         pill.widthAnchor.constraint(equalToConstant: 30).isActive = true
-        let lbl = NSTextField(labelWithString: "S")
+        let lbl = NSTextField(labelWithString: label)
         lbl.translatesAutoresizingMaskIntoConstraints = false
         lbl.font = nerdFont13; lbl.textColor = .white
         lbl.isEditable = false; lbl.isBordered = false; lbl.backgroundColor = .clear
@@ -2376,7 +2382,7 @@ class HubBarWindow: NSWindow {
         let monitorWs = state.monitorWorkspaces[monitorIndex]
         lastVisiblePillIDs = state.visiblePillInfos(monitorWs: monitorWs).map { $0.ws }
         applyWorkspaceState(state: state, fit: fit)
-        serviceModeLabel?.isHidden = !state.serviceMode
+        serviceModeLabel?.isHidden = !state.indicatorMode
     }
 
     private func handlePillHover(wsID: String, isHovered: Bool) {

@@ -24,6 +24,7 @@ HUB_BAR_LAUNCH_LABEL="sh.hub.hub_bar"
 HOTKEY_PROTOCOL_SRC="$LIB_DIR/hotkey_protocol.swift"
 HOTKEY_GESTURE_SRC="$LIB_DIR/hotkey_gesture.swift"
 HOTKEY_RECOVERY_POLICY_SRC="$LIB_DIR/hotkey_recovery_policy.swift"
+HOTKEY_PASSTHROUGH_POLICY_SRC="$LIB_DIR/hotkey_passthrough_policy.swift"
 HOTKEY_DAEMON_SRC="$LIB_DIR/hub_hotkeyd.swift"
 : "${HUB_HOTKEYS_APP_PATH:=$HUB_APPLICATIONS_DIR/Hub Hotkeys.app}"
 HUB_HOTKEYS_EXECUTABLE="HubHotkeys"
@@ -88,6 +89,8 @@ LOG_VIEWER_SRC="$LIB_DIR/log_viewer.swift"
 : "${LOG_VIEWER_BIN:=$HUB_CONFIG_DIR/log_viewer}"
 : "${HUB_LOG_FILE:=$HUB_CONFIG_DIR/hub.log}"
 : "${FULLSCREEN_STATE_FILE:=$HUB_CONFIG_DIR/fullscreen}"
+: "${PASSTHROUGH_STATE_FILE:=$HUB_RUNTIME_DIR/passthrough}"
+: "${PASSTHROUGH_APPS_FILE:=$HUB_CONFIG_DIR/passthrough_apps.json}"
 : "${KEYS_CACHE:=$HUB_CONFIG_DIR/keys_cache}"
 : "${HUB_NEW_WORKSPACE_RESULT:=$HUB_RUNTIME_DIR/new-workspace}"
 : "${HUB_RENAME_RESULT:=$HUB_RUNTIME_DIR/rename}"
@@ -704,7 +707,7 @@ compile_all() {
     compile_swift "command_palette"      "$COMMAND_PALETTE_SRC" "$COMMAND_PALETTE_BIN" "$THEME_SRC"
     compile_swift "log_viewer"           "$LOG_VIEWER_SRC"    "$LOG_VIEWER_BIN"    "$THEME_SRC"
     compile_swift "hub_bar"              "$HUB_BAR_SRC"         "$HUB_BAR_BIN"         "$THEME_SRC" "$HOTKEY_PROTOCOL_SRC"
-    compile_swift "hub_hotkeyd"          "$HOTKEY_DAEMON_SRC"   "$HUB_HOTKEYS_BIN"     "$HOTKEY_PROTOCOL_SRC" "$HOTKEY_GESTURE_SRC" "$HOTKEY_RECOVERY_POLICY_SRC"
+    compile_swift "hub_hotkeyd"          "$HOTKEY_DAEMON_SRC"   "$HUB_HOTKEYS_BIN"     "$HOTKEY_PROTOCOL_SRC" "$HOTKEY_GESTURE_SRC" "$HOTKEY_RECOVERY_POLICY_SRC" "$HOTKEY_PASSTHROUGH_POLICY_SRC"
     # CLI-only helpers — no UI, no theme
     compile_swift "browser_ctl"          "$BROWSER_CTL_SRC"   "$BROWSER_CTL_BIN"
     compile_swift "spatial_order"        "$SPATIAL_ORDER_SRC" "$SPATIAL_ORDER_BIN"
@@ -1347,6 +1350,12 @@ deploy_app_presets() {
     if [[ -f "$APP_PRESETS_SRC" ]]; then
         cp "$APP_PRESETS_SRC" "$APP_PRESETS_FILE"
         success "App presets deployed to $APP_PRESETS_FILE"
+    fi
+
+    # Passthrough app list: ship the default once, never overwrite user edits.
+    if [[ -f "$CONFIG_DIR/passthrough_apps.json" && ! -f "$PASSTHROUGH_APPS_FILE" ]]; then
+        cp "$CONFIG_DIR/passthrough_apps.json" "$PASSTHROUGH_APPS_FILE"
+        success "Passthrough apps deployed to $PASSTHROUGH_APPS_FILE"
     fi
 
     if [[ -f "$APPS_FILE" && -f "$APP_PRESETS_FILE" ]]; then
@@ -4525,6 +4534,84 @@ cmd_fullscreen() {
     esac
 }
 
+# Passthrough: while a remote-desktop app (Screen Sharing, ...) is frontmost,
+# AeroSpace switches to an empty "passthrough" binding mode so local hotkeys
+# reach the remote Mac. Hub Hotkeys flips it automatically (state "auto");
+# `hub passthrough on|off` flips it by hand. State file: absent = off,
+# else one of auto|manual|suppressed (see lib/hotkey_passthrough_policy.swift).
+_passthrough_state() {
+    local state=""
+    [[ -f "$PASSTHROUGH_STATE_FILE" ]] && state="$(cat "$PASSTHROUGH_STATE_FILE" 2>/dev/null)"
+    printf '%s' "${state:-off}"
+}
+
+_passthrough_focused_app_is_listed() {
+    local apps_file="$PASSTHROUGH_APPS_FILE" app
+    [[ -f "$apps_file" ]] || apps_file="$CONFIG_DIR/passthrough_apps.json"
+    app="$(aerospace list-windows --focused --format '%{app-bundle-id}' 2>/dev/null | head -1)"
+    [[ -n "$app" && -f "$apps_file" ]] || return 1
+    jq -e --arg app "$app" 'index($app) != null' "$apps_file" >/dev/null 2>&1
+}
+
+# _passthrough_set STATE — record STATE and move AeroSpace to the matching mode.
+_passthrough_set() {
+    local new="$1" current_mode
+    current_mode="$(aerospace list-modes --current 2>/dev/null || echo main)"
+    case "$new" in
+        auto|manual)
+            aerospace mode passthrough >/dev/null 2>&1 || true
+            ;;
+        off|suppressed)
+            # Only leave passthrough; never kick the user out of service mode.
+            [[ "$current_mode" == "passthrough" ]] && { aerospace mode main >/dev/null 2>&1 || true; }
+            ;;
+    esac
+    if [[ "$new" == "off" ]]; then
+        rm -f "$PASSTHROUGH_STATE_FILE"
+    else
+        mkdir -p "$(dirname "$PASSTHROUGH_STATE_FILE")"
+        printf '%s\n' "$new" > "$PASSTHROUGH_STATE_FILE"
+    fi
+    hub_log INPUT "passthrough $new"
+    hub_bar_refresh
+}
+
+cmd_passthrough() {
+    local action="${1:-status}"
+    case "$action" in
+        on)
+            _passthrough_set manual
+            ;;
+        off)
+            if _passthrough_focused_app_is_listed; then
+                _passthrough_set suppressed
+            else
+                _passthrough_set off
+            fi
+            ;;
+        toggle)
+            case "$(_passthrough_state)" in
+                auto|manual) cmd_passthrough off ;;
+                *) cmd_passthrough on ;;
+            esac
+            ;;
+        set)
+            # Internal: used by Hub Hotkeys when focus moves in or out of a listed app.
+            case "${2:-}" in
+                off|auto|manual|suppressed) _passthrough_set "$2" ;;
+                *) fail "Usage: hub passthrough set off|auto|manual|suppressed"; return 1 ;;
+            esac
+            ;;
+        status)
+            echo -e "${bold}Passthrough:${reset} $(_passthrough_state)"
+            ;;
+        *)
+            fail "Usage: hub passthrough [on|off|toggle|status]"
+            return 1
+            ;;
+    esac
+}
+
 ensure_general_workspace() {
     mkdir -p "$(dirname "$WORKSPACES_FILE")"
     _hub_lock_acquire || return 1
@@ -5451,6 +5538,7 @@ hub_main() {
         cluster)      cmd_cluster "$@" ;;
         hotkeys)      cmd_hotkeys "$@" ;;
         fullscreen)   cmd_fullscreen "$@" ;;
+        passthrough)  cmd_passthrough "$@" ;;
         # Compatibility no-op: older deployed AeroSpace configs may still call
         # this former automatic hook. Arrangement is now explicit-only.
         arrange-open-window) : ;;
