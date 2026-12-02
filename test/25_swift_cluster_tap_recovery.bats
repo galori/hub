@@ -83,3 +83,9 @@ HUB_BAR_SRC="$REPO_DIR/lib/hub_bar.swift"
     [[ -n "$termination_call" ]]
     [[ -n "$session_guard_line" ]]
 }
+
+@test "hotkey daemon watches app activation and keeps gestures quiet in passthrough" {
+    grep -Fq 'NSWorkspace.didActivateApplicationNotification' "$HUB_HOTKEYD_SRC"
+    grep -Fq 'PassthroughPolicy.decide' "$HUB_HOTKEYD_SRC"
+    grep -Fq 'statusSnapshot().passthroughState.isActive' "$HUB_HOTKEYD_SRC"
+}

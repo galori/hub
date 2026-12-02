@@ -249,7 +249,7 @@ run = ['exec-and-forget __HUB_SCRIPT__ nudge-float-window $AEROSPACE_WINDOW_ID']
     alt-shift-l = ['join-with right', 'mode main', 'exec-and-forget /bin/sh -c "rm -f /tmp/hub_service_mode && __HUB_SCRIPT__ bar-refresh"']
 
 
-# hub: passthrough mode has no bindings, so every key reaches the focused app
-# (for example Screen Sharing). The escape key is the only binding.
+# hub: passthrough mode binds only the escape key, so every other key reaches
+# the focused app (for example Screen Sharing).
 [mode.passthrough.binding]
     ctrl-alt-shift-cmd-p = ['mode main', 'exec-and-forget __HUB_SCRIPT__ passthrough off']

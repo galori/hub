@@ -79,6 +79,23 @@ struct HotkeyMessage: Codable {
     }
 }
 
+// Passthrough lets a remote-desktop app receive every hotkey. The state lives in
+// HotkeyPaths.passthroughStateFile (absent = off); `hub passthrough` and Hub Hotkeys write it.
+enum PassthroughState: String, Codable {
+    case off
+    case auto        // entered because a passthrough app became frontmost
+    case manual      // entered by `hub passthrough on`
+    case suppressed  // turned off by hand while a passthrough app is still frontmost
+
+    var isActive: Bool { self == .auto || self == .manual }
+
+    static func current() -> PassthroughState {
+        let raw = (try? String(contentsOfFile: HotkeyPaths.passthroughStateFile, encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return PassthroughState(rawValue: raw) ?? .off
+    }
+}
+
 enum HotkeyPaths {
     static var configDirectory: String {
         ProcessInfo.processInfo.environment["HUB_CONFIG_DIR"]
@@ -97,6 +114,7 @@ enum HotkeyPaths {
     static var barSocket: String { runtimeDirectory + "/hub-bar.sock" }
     static var hotkeysSocket: String { runtimeDirectory + "/hub-hotkeyd.sock" }
     static var statusFile: String { runtimeDirectory + "/hub-hotkeyd-status.json" }
+    static var passthroughStateFile: String { runtimeDirectory + "/passthrough" }
     static var restartBudgetFile: String { runtimeDirectory + "/hub-hotkeyd-restarts.json" }
     static var lifecycleLockDirectory: String {
         ProcessInfo.processInfo.environment["HUB_LIFECYCLE_LOCK_DIR"]
