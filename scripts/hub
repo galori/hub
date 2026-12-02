@@ -160,6 +160,7 @@ print_usage() {
     echo "  keys          List all AeroSpace key bindings (main and service mode)"
     echo "  dashboard     Show status and key bindings in a full-screen modal"
     echo "  bar-layout    Pills shrink to fit one row, or expand bar height (shrink/expand/toggle)"
+    echo "  notch-gap     Turn the Hub Bar's notch gap on/off (on/off/toggle)"
     echo "  auto-arrange-windows Arrange 2–4 windows in the current workspace"
     echo "  bar-reload    Restart the Hub Bar (fix rendering inconsistencies)"
     echo "  fullscreen    Hide/show the Dock and menu bar (on/off/toggle)"
@@ -4464,6 +4465,37 @@ cmd_bar_layout() {
     esac
 }
 
+cmd_notch_gap() {
+    mkdir -p "$HUB_CONFIG_DIR"
+    local f="$HUB_CONFIG_DIR/notch_gap"
+    local current="on"
+    if [[ -f "$f" ]]; then
+        local raw; raw=$(cat "$f" 2>/dev/null || echo "")
+        if [[ "$raw" == "off" ]]; then current="off"; fi
+    fi
+
+    case "${1:-}" in
+        on|off)
+            echo "$1" > "$f"
+            hub_bar_refresh
+            ;;
+        toggle)
+            if [[ "$current" == "off" ]]; then current="on"; else current="off"; fi
+            echo "$current" > "$f"
+            hub_bar_refresh
+            ;;
+        "")
+            echo -e "${bold}Notch gap:${reset} $current"
+            echo -e "  ${yellow}Usage: hub notch-gap [on|off|toggle]${reset}"
+            echo -e "  ${yellow}on = leave space for the notch; off = ignore it and fill the row${reset}"
+            ;;
+        *)
+            fail "Usage: hub notch-gap [on|off|toggle]"
+            return 1
+            ;;
+    esac
+}
+
 cmd_hub_bar_sync() {
     # Read metrics written by hub_bar.swift.
     # - Normal mode: AeroSpace outer.top is measured from below the persistent
@@ -5540,6 +5572,7 @@ hub_main() {
         keys)         cmd_keys ;;
         dashboard)    cmd_dashboard ;;
         bar-layout)   cmd_bar_layout "$@" ;;
+        notch-gap)    cmd_notch_gap "$@" ;;
         auto-arrange-windows) cmd_auto_arrange_windows "$@" ;;
         bar-sync)     cmd_hub_bar_sync ;;
         bar-reload|bar-restart) hub_bar_restart ;;

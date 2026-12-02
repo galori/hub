@@ -37,6 +37,24 @@ func fail(_ message: String) -> Never {
 guard parseMemoryPressureLoad("System-wide memory free percentage: 69%\n") == 31 else {
     fail("expected memory pressure output to convert free percent into load percent")
 }
+
+// The notch gap exists only in fullscreen, and the ignore toggle removes it.
+guard hubBarNotchGap(isFullscreen: true, ignoreNotchGap: false, screenMinX: 0,
+                     auxiliaryLeftMaxX: 675, auxiliaryRightMinX: 850) != nil else {
+    fail("expected a notch gap on a notched fullscreen display")
+}
+guard hubBarNotchGap(isFullscreen: true, ignoreNotchGap: true, screenMinX: 0,
+                     auxiliaryLeftMaxX: 675, auxiliaryRightMinX: 850) == nil else {
+    fail("expected ignoreNotchGap to remove the notch gap")
+}
+guard hubBarNotchGap(isFullscreen: false, ignoreNotchGap: false, screenMinX: 0,
+                     auxiliaryLeftMaxX: 675, auxiliaryRightMinX: 850) == nil else {
+    fail("expected no notch gap outside fullscreen")
+}
+guard hubBarNotchGap(isFullscreen: true, ignoreNotchGap: false, screenMinX: 0,
+                     auxiliaryLeftMaxX: nil, auxiliaryRightMinX: nil) == nil else {
+    fail("expected no notch gap when the display reports no auxiliary areas")
+}
 guard cpuResourceColor(pct: 69) == C_GREEN,
       cpuResourceColor(pct: 70) == C_YELLOW,
       cpuResourceColor(pct: 90) == C_RED else {
