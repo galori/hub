@@ -3418,6 +3418,9 @@ class VolumeSliderTarget: NSObject {
 // MARK: – HubBarController
 // ──────────────────────────────────────────────────────────────────────────────
 
+@_silgen_name("CGSMainConnectionID") func CGSMainConnectionID() -> Int32
+@_silgen_name("CGSCopyManagedDisplaySpaces") func CGSCopyManagedDisplaySpaces(_ cid: Int32) -> CFArray?
+
 class HubBarController: NSObject {
     var windows: [HubBarWindow] = []
     var clockTimer: Timer?; var batteryTimer: Timer?; var pulseTimer: Timer?
@@ -3659,8 +3662,32 @@ class HubBarController: NSObject {
         return leftAligned && rightAligned && bottomAligned && (topAtDisplay || topBelowMenu)
     }
 
-    private func visibleNativeFullscreenDisplayIDs() -> Set<CGDirectDisplayID> {
+    // Displays whose current Space is a native full-screen Space (CGS space type 4).
+    // Authoritative: does not depend on guessing window geometry.
+    private func fullscreenSpaceDisplayIDs() -> Set<CGDirectDisplayID> {
         var result = Set<CGDirectDisplayID>()
+        guard let displays = CGSCopyManagedDisplaySpaces(CGSMainConnectionID()) as? [[String: Any]] else {
+            return result
+        }
+        for display in displays {
+            guard let current = display["Current Space"] as? [String: Any],
+                  let type = current["type"] as? Int, type == 4,
+                  let uuidString = display["Display Identifier"] as? String else { continue }
+            for screen in NSScreen.screens {
+                guard let did = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { continue }
+                if uuidString == "Main" && CGDisplayIsMain(did) != 0 {
+                    result.insert(did)
+                } else if let cf = CGDisplayCreateUUIDFromDisplayID(did)?.takeRetainedValue(),
+                          (CFUUIDCreateString(nil, cf) as String?) == uuidString {
+                    result.insert(did)
+                }
+            }
+        }
+        return result
+    }
+
+    private func visibleNativeFullscreenDisplayIDs() -> Set<CGDirectDisplayID> {
+        var result = fullscreenSpaceDisplayIDs()
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                     kCGNullWindowID) as? [[String: Any]] else {
             return result
