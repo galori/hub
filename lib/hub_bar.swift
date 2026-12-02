@@ -78,6 +78,20 @@ func revealedMenuBarHubGap(forMajorOSVersion majorVersion: Int) -> CGFloat {
     majorVersion >= 26 ? tahoeRevealedMenuBarHubGap : revealedMenuBarHubGap
 }
 
+// Row-0 notch gap in window-local coordinates. nil means one continuous row:
+// the bar is not in Hub fullscreen, the display reports no notch, or the user
+// switched the notch gap off to fill the space (e.g. while screen sharing).
+func hubBarNotchGap(isFullscreen: Bool,
+                    ignoreNotchGap: Bool,
+                    screenMinX: CGFloat,
+                    auxiliaryLeftMaxX: CGFloat?,
+                    auxiliaryRightMinX: CGFloat?) -> (minX: CGFloat, maxX: CGFloat)? {
+    guard isFullscreen, !ignoreNotchGap,
+          let leftMaxX = auxiliaryLeftMaxX,
+          let rightMinX = auxiliaryRightMinX else { return nil }
+    return (minX: leftMaxX - screenMinX, maxX: rightMinX - screenMinX)
+}
+
 func currentMajorOSVersion() -> Int {
     ProcessInfo.processInfo.operatingSystemVersion.majorVersion
 }
@@ -338,6 +352,8 @@ struct HubBarState {
     //              expand           = full labels, bar grows 1..FIT_MAX_ROWS rows.
     enum LayoutMode: String { case shrink, expand }
     var layoutMode: LayoutMode = .shrink
+    // Notch gap: off ignores the notch so pills span one continuous row.
+    var ignoreNotchGap: Bool = false
 
     static func snapshot() -> HubBarState {
         var s = HubBarState()
@@ -401,6 +417,10 @@ struct HubBarState {
         if let v = try? String(contentsOfFile: hub + "/layout_mode", encoding: .utf8),
            let m = LayoutMode(rawValue: v.trimmingCharacters(in: .whitespacesAndNewlines)) {
             s.layoutMode = m
+        }
+        // Notch gap: off ignores the notch so pills span one continuous row.
+        if let v = try? String(contentsOfFile: hub + "/notch_gap", encoding: .utf8) {
+            s.ignoreNotchGap = v.trimmingCharacters(in: .whitespacesAndNewlines) == "off"
         }
         // service mode
         s.serviceMode = FileManager.default.fileExists(atPath: "/tmp/hub_service_mode")
@@ -1909,17 +1929,16 @@ class HubBarWindow: NSWindow {
         return NSWindow.Level(rawValue: -1)  // Well below normal windows
     }
 
-    // Notch rect in window-local x coordinates (nil if no notch or not fullscreen)
-    func notchRange(isFullscreen: Bool) -> (minX: CGFloat, maxX: CGFloat)? {
-        guard isFullscreen else { return nil }
-        if #available(macOS 12.0, *) {
-            guard let l = barScreen.auxiliaryTopLeftArea,
-                  let r = barScreen.auxiliaryTopRightArea else { return nil }
-            let sf = barScreen.frame
-            // Convert screen x to window-local x (window spans full screen width starting at sf.minX)
-            return (minX: l.maxX - sf.minX, maxX: r.minX - sf.minX)
-        }
-        return nil
+    // Notch rect in window-local x coordinates (nil if no notch, not fullscreen,
+    // or the notch gap is switched off)
+    func notchRange(isFullscreen: Bool, ignoreNotchGap: Bool = false) -> (minX: CGFloat, maxX: CGFloat)? {
+        guard #available(macOS 12.0, *) else { return nil }
+        // Convert screen x to window-local x (window spans full screen width starting at sf.minX)
+        return hubBarNotchGap(isFullscreen: isFullscreen,
+                              ignoreNotchGap: ignoreNotchGap,
+                              screenMinX: barScreen.frame.minX,
+                              auxiliaryLeftMaxX: barScreen.auxiliaryTopLeftArea?.maxX,
+                              auxiliaryRightMinX: barScreen.auxiliaryTopRightArea?.minX)
     }
 
     init(screen: NSScreen) {
@@ -2020,7 +2039,7 @@ class HubBarWindow: NSWindow {
         let pills = state.visiblePillInfos(monitorWs: monitorWs)
         lastVisiblePillIDs = pills.map { $0.ws }
 
-        let notch = notchRange(isFullscreen: isFullscreen)
+        let notch = notchRange(isFullscreen: isFullscreen, ignoreNotchGap: state.ignoreNotchGap)
         let fit = decideFit(
             pills: pills, screenW: sf.width,
             notchMinX: notch?.minX, notchMaxX: notch?.maxX,
@@ -3833,7 +3852,8 @@ class HubBarController: NSObject {
                     // Re-run the fit decision with the new state to detect if rows/cap changed.
                     let sf = w.barScreen.frame
                     let isFullscreen = HubBarWindow.isHubFullscreen()
-                    let notch = w.notchRange(isFullscreen: isFullscreen)
+                    let notch = w.notchRange(isFullscreen: isFullscreen,
+                                             ignoreNotchGap: state.ignoreNotchGap)
                     let monitorWs = state.monitorWorkspaces[w.monitorIndex]
                     let pills = state.visiblePillInfos(monitorWs: monitorWs)
                     let currentPillIDs = pills.map { $0.ws }
