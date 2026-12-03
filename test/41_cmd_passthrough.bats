@@ -50,6 +50,7 @@ teardown() {
     run cmd_passthrough off
     [[ "$status" -eq 0 ]]
     [[ "$(cat "$HUB_RUNTIME_DIR/passthrough")" == "suppressed" ]]
+    grep -Fq "aerospace mode main" "$STUB_CALLS"
 }
 
 @test "leaving passthrough never takes AeroSpace out of service mode" {

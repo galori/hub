@@ -424,10 +424,7 @@ struct HubBarState {
         }
         // service mode
         s.serviceMode = FileManager.default.fileExists(atPath: "/tmp/hub_service_mode")
-        let passthroughRaw = (try? String(contentsOfFile: HotkeyPaths.runtimeDirectory + "/passthrough",
-                                          encoding: .utf8))?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        s.passthroughMode = passthroughRaw == "auto" || passthroughRaw == "manual"
+        s.passthroughMode = PassthroughState.current().isActive
 
         // claude states
         for ws in ALL_WS {
@@ -2107,8 +2104,8 @@ class HubBarWindow: NSWindow {
         let rows = fit.rows
         let rowH = barHeightNormal
 
-        // Service-mode pill: stays inline as a safety indicator (always visible).
-        // Pinned to the right edge of row 0 — only built/shown when serviceMode is active.
+        // Mode pill ("S" = service, "P" = passthrough): stays inline as a safety indicator (always visible).
+        // Pinned to the right edge of row 0 — only built/shown while service or passthrough mode is active.
         var servicePillTrailingX: CGFloat? = nil
         if state.indicatorMode {
             let pill = makeServicePill(label: state.serviceMode ? "S" : "P")

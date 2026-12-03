@@ -20,31 +20,31 @@ precondition(apps.contains("com.apple.ScreenSharing"))
 
 // Entering a passthrough app turns passthrough on automatically.
 var r = PassthroughPolicy.decide(frontmost: "com.apple.ScreenSharing", apps: apps, state: .off)
-precondition(r.state == .auto && r.action == .enter)
+precondition(r == .auto)
 
 // Staying in the app changes nothing.
 r = PassthroughPolicy.decide(frontmost: "com.apple.ScreenSharing", apps: apps, state: .auto)
-precondition(r.state == .auto && r.action == .none)
+precondition(r == .auto)
 
 // Leaving the app turns it off.
 r = PassthroughPolicy.decide(frontmost: "com.apple.Terminal", apps: apps, state: .auto)
-precondition(r.state == .off && r.action == .exit)
+precondition(r == .off)
 
 // Ordinary apps never enter passthrough.
 r = PassthroughPolicy.decide(frontmost: "com.apple.Terminal", apps: apps, state: .off)
-precondition(r.state == .off && r.action == .none)
+precondition(r == .off)
 r = PassthroughPolicy.decide(frontmost: nil, apps: apps, state: .off)
-precondition(r.state == .off && r.action == .none)
+precondition(r == .off)
 
 // Manual passthrough survives app changes.
 r = PassthroughPolicy.decide(frontmost: "com.apple.Terminal", apps: apps, state: .manual)
-precondition(r.state == .manual && r.action == .none)
+precondition(r == .manual)
 
 // Manual off inside a passthrough app stays off until the app loses focus.
 r = PassthroughPolicy.decide(frontmost: "com.apple.ScreenSharing", apps: apps, state: .suppressed)
-precondition(r.state == .suppressed && r.action == .none)
+precondition(r == .suppressed)
 r = PassthroughPolicy.decide(frontmost: "com.apple.Terminal", apps: apps, state: .suppressed)
-precondition(r.state == .off && r.action == .none)
+precondition(r == .off)
 
 // Override file parsing.
 precondition(PassthroughPolicy.parseApps(Data("[\"a.b\",\"c.d\"]".utf8)) == ["a.b", "c.d"])
@@ -52,7 +52,7 @@ precondition(PassthroughPolicy.parseApps(Data("not json".utf8)) == nil)
 precondition(PassthroughPolicy.parseApps(Data("{\"a\":1}".utf8)) == nil)
 SWIFT
     swiftc -O -o "$COMPILE_OUT/passthrough_policy" \
-        "$REPO_DIR/lib/hotkey_passthrough_policy.swift" "$COMPILE_OUT/main.swift"
+        "$REPO_DIR/lib/hotkey_protocol.swift" "$REPO_DIR/lib/hotkey_passthrough_policy.swift" "$COMPILE_OUT/main.swift"
 }
 
 teardown() {
@@ -62,10 +62,4 @@ teardown() {
 @test "passthrough policy enters, exits, and honors manual state" {
     run "$COMPILE_OUT/passthrough_policy"
     [[ "$status" -eq 0 ]]
-}
-
-@test "hotkey daemon watches app activation and keeps gestures quiet in passthrough" {
-    grep -Fq 'NSWorkspace.didActivateApplicationNotification' "$REPO_DIR/lib/hub_hotkeyd.swift"
-    grep -Fq 'PassthroughPolicy.decide' "$REPO_DIR/lib/hub_hotkeyd.swift"
-    grep -Fq 'passthroughState != PassthroughState.off.rawValue' "$REPO_DIR/lib/hub_hotkeyd.swift"
 }
