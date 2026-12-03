@@ -32,6 +32,7 @@ SH
     # whatever $FAKE_SWITCHER_RESULT holds straight to APP_SWITCHER_RESULT.
     cat > "$STUB_BIN/app_switcher" <<'SH'
 #!/usr/bin/env bash
+printf '%s' "$*" > "$HOME/app_switcher_args"
 if [[ -n "${FAKE_SWITCHER_RESULT:-}" ]]; then
     printf '%s' "$FAKE_SWITCHER_RESULT" > "$APP_SWITCHER_RESULT"
 fi
@@ -50,6 +51,75 @@ teardown() {
     echo "[]" > "$ACTIONS_FILE"
     run "$HUB" app-switcher
     [[ "$status" -eq 0 ]]
+}
+
+@test "aerospace config binds Alt-Shift-N to the backwards app switcher once" {
+    run grep -E "^[[:space:]]*alt-shift-n[[:space:]]*=" "$REPO_DIR/config/aerospace.toml"
+    [[ "$status" -eq 0 ]]
+    [[ "$output" == *"app-switcher --reverse"* ]]
+    [[ "$(grep -cE "^[[:space:]]*alt-shift-n[[:space:]]*=" "$REPO_DIR/config/aerospace.toml")" -eq 1 ]]
+}
+
+@test "first reverse press passes --reverse to the modal" {
+    cat > "$APPS_FILE" <<'JSON'
+[{"name":"iTerm2","launch":"echo launch-iterm","icon":"iTerm2"}]
+JSON
+    echo "[]" > "$ACTIONS_FILE"
+    export FAKE_SWITCHER_RESULT="1"
+    run "$HUB" app-switcher --reverse
+    [[ "$status" -eq 0 ]]
+    [[ "$(cat "$HOME/app_switcher_args")" == "--reverse" ]]
+}
+
+@test "forward presses still reach the modal without --reverse" {
+    cat > "$APPS_FILE" <<'JSON'
+[{"name":"iTerm2","launch":"echo launch-iterm","icon":"iTerm2"}]
+JSON
+    echo "[]" > "$ACTIONS_FILE"
+    export FAKE_SWITCHER_RESULT="1"
+    run "$HUB" app-switcher
+    [[ "$status" -eq 0 ]]
+    [[ "$(cat "$HOME/app_switcher_args")" == "" ]]
+}
+
+@test "a reverse press signals the running modal with SIGUSR2" {
+    cat > "$APPS_FILE" <<'JSON'
+[{"name":"iTerm2","launch":"echo launch-iterm","icon":"iTerm2"}]
+JSON
+    echo "[]" > "$ACTIONS_FILE"
+
+    local lock_dir="${APP_SWITCHER_LOCK_DIR:-$HUB_CONFIG_DIR/.app-switcher-lock}"
+    local signal_log="$HOME/switcher-signals"
+    mkdir -p "$lock_dir"
+    cat > "$STUB_BIN/switcher_listener" <<'SH'
+#!/usr/bin/env bash
+trap 'printf "%s\n" USR2 >> "$SIGNAL_LOG"; exit 0' USR2
+trap 'printf "%s\n" USR1 >> "$SIGNAL_LOG"; exit 0' USR1
+touch "$SIGNAL_LOG.ready"
+while true; do sleep 0.05; done
+SH
+    chmod +x "$STUB_BIN/switcher_listener"
+    SIGNAL_LOG="$signal_log" "$STUB_BIN/switcher_listener" &
+    local listener_pid=$!
+    printf '%s\n' "$listener_pid" > "$lock_dir/pid"
+
+    local i
+    for i in $(seq 1 100); do
+        [[ -f "$signal_log.ready" ]] && break
+        sleep 0.01
+    done
+
+    run "$HUB" app-switcher --reverse
+    [[ "$status" -eq 0 ]]
+
+    for i in $(seq 1 100); do
+        [[ -s "$signal_log" ]] && break
+        sleep 0.01
+    done
+    [[ "$(cat "$signal_log" 2>/dev/null)" == "USR2" ]]
+
+    kill "$listener_pid" 2>/dev/null || true
+    wait "$listener_pid" 2>/dev/null || true
 }
 
 @test "cmd_app_switcher runs the modal when only actions are configured" {

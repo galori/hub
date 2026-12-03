@@ -50,6 +50,7 @@ All keybindings use `Alt` as the modifier (AeroSpace default):
 | `Ctrl + Alt + -` | Shrink workspace labels |
 | `Ctrl + Alt + =` | Grow workspace labels |
 | `Alt + Shift + ;` | Enter service mode |
+| Double-tap `Right Option` | Turn the Hub Bar notch gap off/on (screen sharing) |
 
 ### Multiple monitors
 
@@ -82,7 +83,7 @@ This will:
 hub up
 ```
 
-Starts AeroSpace, Hub Hotkeys, the Hub Bar, and JankyBorders. Hides the macOS Dock and menu bar for a distraction-free tiled workspace. Hub Hotkeys handles Shift gestures independently and restarts the bar if its UI stops responding.
+Starts AeroSpace, Hub Hotkeys, the Hub Bar, and JankyBorders. Hides the macOS Dock and menu bar for a distraction-free tiled workspace. Hub Hotkeys handles modifier gestures independently and restarts the bar if its UI stops responding: double-tap **Right Shift** toggles fullscreen, double-tap **Right Option** turns the notch gap off and on (useful while screen sharing), and holding both Shifts shows the cluster overlay.
 
 Grant **Input Monitoring** to `Hub Hotkeys.app` when macOS prompts. If no
 prompt appears, enable it in System Settings → Privacy & Security → Input

@@ -155,11 +155,12 @@ print_usage() {
     echo "  apps          Manage configured app launcher slots (list/add/edit/remove/reset)"
     echo "  actions       Manage custom actions shown in the Hub Bar overlay"
   echo "  open          Open configured apps in current workspace"
-    echo "  app-switcher  Cmd-Tab-style cycle over launch-bar apps and custom actions (Alt-N; hold Alt, tap N)"
+    echo "  app-switcher  Cmd-Tab-style cycle over launch-bar apps and custom actions (Alt-N; hold Alt, tap N, Shift+N to go back)"
     echo "  palette       Fuzzy-search modal to jump to a workspace by name/id (Ctrl-Alt-P)"
     echo "  keys          List all AeroSpace key bindings (main and service mode)"
     echo "  dashboard     Show status and key bindings in a full-screen modal"
     echo "  bar-layout    Pills shrink to fit one row, or expand bar height (shrink/expand/toggle)"
+    echo "  notch-gap     Turn the Hub Bar's notch gap on/off (on/off/toggle)"
     echo "  auto-arrange-windows Arrange 2–4 windows in the current workspace"
     echo "  bar-reload    Restart the Hub Bar (fix rendering inconsistencies)"
     echo "  fullscreen    Hide/show the Dock and menu bar (on/off/toggle)"
@@ -443,10 +444,13 @@ progress_banner_stop()   { progress_stop; }
 # --- App switcher: Cmd-Tab-style cycle over the mini launch bar apps ---
 # First Alt-N press launches the Swift modal and blocks until the user releases
 # Option (commit) or presses Esc (cancel). Subsequent Alt-N presses while the
-# modal is up just signal it (SIGUSR1) to advance the highlight, then return.
-# The atomic mkdir lock both prevents a second modal and stores the modal's pid.
+# modal is up signal it (SIGUSR1) to advance the highlight; Alt-Shift-N signals
+# it (SIGUSR2) to step backwards. The atomic mkdir lock both prevents a second
+# modal and stores the modal's pid.
 cmd_app_switcher() {
     [[ -x "$APP_SWITCHER_BIN" ]] || return 0
+    local reverse=false
+    [[ "${1:-}" == "--reverse" ]] && reverse=true
     # Nothing configured (no apps, no actions) → nothing to switch between.
     local app_count action_count
     app_count="$([[ -f "$APPS_FILE" ]] && jq 'length' "$APPS_FILE" 2>/dev/null || echo 0)"
@@ -464,7 +468,13 @@ cmd_app_switcher() {
             sleep 0.02
             tries=$((tries + 1))
         done
-        [[ -n "$pid" ]] && kill -USR1 "$pid" 2>/dev/null || true
+        if [[ -n "$pid" ]]; then
+            if [[ "$reverse" == "true" ]]; then
+                kill -USR2 "$pid" 2>/dev/null || true
+            else
+                kill -USR1 "$pid" 2>/dev/null || true
+            fi
+        fi
         return 0
     fi
 
@@ -477,7 +487,11 @@ cmd_app_switcher() {
 
     # We own the lock — run the modal to completion.
     rm -f "$APP_SWITCHER_RESULT"
-    "$APP_SWITCHER_BIN" &
+    if [[ "$reverse" == "true" ]]; then
+        "$APP_SWITCHER_BIN" --reverse &
+    else
+        "$APP_SWITCHER_BIN" &
+    fi
     local sw_pid=$!
     echo "$sw_pid" > "$APP_SWITCHER_LOCK_DIR/pid"
     wait "$sw_pid" 2>/dev/null || true
@@ -696,6 +710,7 @@ compile_swift() {
 
 compile_all() {
     echo -e "${bold}Compiling Swift binaries...${reset}"
+    HUB_HOTKEYD_REFRESHED=false
     # UI binaries are compiled with theme.swift; CLI-only helpers are compiled standalone.
     compile_swift "new_workspace_dialog" "$DIALOG_SRC"        "$DIALOG_BIN"        "$THEME_SRC"
     compile_swift "confirm_dialog"       "$CONFIRM_SRC"       "$CONFIRM_BIN"       "$THEME_SRC"
@@ -707,7 +722,15 @@ compile_all() {
     compile_swift "command_palette"      "$COMMAND_PALETTE_SRC" "$COMMAND_PALETTE_BIN" "$THEME_SRC"
     compile_swift "log_viewer"           "$LOG_VIEWER_SRC"    "$LOG_VIEWER_BIN"    "$THEME_SRC"
     compile_swift "hub_bar"              "$HUB_BAR_SRC"         "$HUB_BAR_BIN"         "$THEME_SRC" "$HOTKEY_PROTOCOL_SRC"
+    local _hotkeyd_before="" _hotkeyd_after=""
+    [[ -f "$HUB_HOTKEYS_BIN" ]] && _hotkeyd_before="$(shasum -a 256 "$HUB_HOTKEYS_BIN" 2>/dev/null | awk '{print $1}')"
     compile_swift "hub_hotkeyd"          "$HOTKEY_DAEMON_SRC"   "$HUB_HOTKEYS_BIN"     "$HOTKEY_PROTOCOL_SRC" "$HOTKEY_GESTURE_SRC" "$HOTKEY_RECOVERY_POLICY_SRC" "$HOTKEY_PASSTHROUGH_POLICY_SRC"
+    [[ -f "$HUB_HOTKEYS_BIN" ]] && _hotkeyd_after="$(shasum -a 256 "$HUB_HOTKEYS_BIN" 2>/dev/null | awk '{print $1}')"
+    # Swapping the helper binary revokes its Input Monitoring grant, so
+    # remember the refresh for the end-of-install warning.
+    if [[ -n "$_hotkeyd_after" && "$_hotkeyd_before" != "$_hotkeyd_after" ]]; then
+        HUB_HOTKEYD_REFRESHED=true
+    fi
     # CLI-only helpers — no UI, no theme
     compile_swift "browser_ctl"          "$BROWSER_CTL_SRC"   "$BROWSER_CTL_BIN"
     compile_swift "spatial_order"        "$SPATIAL_ORDER_SRC" "$SPATIAL_ORDER_BIN"
@@ -1532,6 +1555,28 @@ deploy_claude_commands() {
     done
 }
 
+# check_hotkeys_input_monitoring — warn when Hub Hotkeys lost (or may lose)
+# its Input Monitoring grant. Replacing the helper binary revokes the macOS
+# grant, which silently disables every modifier gesture (double-tap Right
+# Shift / Right Option, both Shifts) until the user re-grants it.
+check_hotkeys_input_monitoring() {
+    local status_file="$HUB_RUNTIME_DIR/hub-hotkeyd-status.json"
+    local permission="" tap=""
+    if [[ -f "$status_file" ]] && command -v jq >/dev/null 2>&1; then
+        permission="$(jq -r '.inputMonitoringPermission // empty' "$status_file" 2>/dev/null || true)"
+        tap="$(jq -r '.tapHealth // empty' "$status_file" 2>/dev/null || true)"
+    fi
+    if [[ "${HUB_HOTKEYD_REFRESHED:-false}" == "true" ]]; then
+        warn "Hub Hotkeys helper was updated — macOS may have revoked its Input Monitoring grant (now: ${permission:-unknown} / ${tap:-unknown})."
+        warn "If modifier gestures stop working, re-grant it: hub hotkeys request-access, enable Hub Hotkeys.app in System Settings → Privacy & Security → Input Monitoring, then hub hotkeys restart."
+        return 0
+    fi
+    if [[ -n "$permission" && "$permission" != "granted" ]] || [[ "$tap" == "permissionRequired" || "$tap" == "unavailable" ]]; then
+        warn "Hub Hotkeys Input Monitoring is not granted (now: ${permission:-unknown} / ${tap:-unknown}) — modifier gestures are disabled."
+        warn "Fix it with: hub hotkeys request-access, then enable Hub Hotkeys.app in System Settings → Privacy & Security → Input Monitoring and run hub hotkeys restart."
+    fi
+}
+
 reload_running_services() {
     if [[ -f "$HUB_BAR_PIDFILE" ]]; then
         hub_environment_reload_services
@@ -1716,6 +1761,11 @@ cmd_install() {
     else
         reload_running_services
     fi
+
+    # Replacing the Hotkeys helper revokes its Input Monitoring grant and
+    # silently disables every modifier gesture until it is re-granted.
+    echo
+    check_hotkeys_input_monitoring
 
     echo
     rm -f "$KEYS_CACHE"
@@ -4451,6 +4501,37 @@ cmd_bar_layout() {
     esac
 }
 
+cmd_notch_gap() {
+    mkdir -p "$HUB_CONFIG_DIR"
+    local f="$HUB_CONFIG_DIR/notch_gap"
+    local current="on"
+    if [[ -f "$f" ]]; then
+        local raw; raw=$(cat "$f" 2>/dev/null || echo "")
+        if [[ "$raw" == "off" ]]; then current="off"; fi
+    fi
+
+    case "${1:-}" in
+        on|off)
+            echo "$1" > "$f"
+            hub_bar_refresh
+            ;;
+        toggle)
+            if [[ "$current" == "off" ]]; then current="on"; else current="off"; fi
+            echo "$current" > "$f"
+            hub_bar_refresh
+            ;;
+        "")
+            echo -e "${bold}Notch gap:${reset} $current"
+            echo -e "  ${yellow}Usage: hub notch-gap [on|off|toggle]${reset}"
+            echo -e "  ${yellow}on = leave space for the notch; off = ignore it and fill the row${reset}"
+            ;;
+        *)
+            fail "Usage: hub notch-gap [on|off|toggle]"
+            return 1
+            ;;
+    esac
+}
+
 cmd_hub_bar_sync() {
     # Read metrics written by hub_bar.swift.
     # - Normal mode: AeroSpace outer.top is measured from below the persistent
@@ -5527,6 +5608,7 @@ hub_main() {
         keys)         cmd_keys ;;
         dashboard)    cmd_dashboard ;;
         bar-layout)   cmd_bar_layout "$@" ;;
+        notch-gap)    cmd_notch_gap "$@" ;;
         auto-arrange-windows) cmd_auto_arrange_windows "$@" ;;
         bar-sync)     cmd_hub_bar_sync ;;
         bar-reload|bar-restart) hub_bar_restart ;;

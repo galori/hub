@@ -43,6 +43,9 @@ private struct HotkeyDaemonStatus: Codable {
     var fullscreenActionFailureCount = 0
     var droppedFullscreenActionCount = 0
     var lastFullscreenActionError: String?
+    var notchGapToggleCount = 0
+    var droppedNotchGapActionCount = 0
+    var lastNotchGapToggleError: String?
     var overlaySendFailureCount = 0
     var recoveryState = "idle"
     var recoveryHistory: [HotkeyRecoveryEvent] = []
@@ -55,6 +58,7 @@ private final class HubHotkeyDaemon {
     private let controlQueue = DispatchQueue(label: "sh.hub.hotkeyd.control")
     private let recoveryQueue = DispatchQueue(label: "sh.hub.hotkeyd.recovery", qos: .utility)
     private let fullscreenQueue = DispatchQueue(label: "sh.hub.hotkeyd.fullscreen", qos: .userInitiated)
+    private let notchGapQueue = DispatchQueue(label: "sh.hub.hotkeyd.notch-gap", qos: .userInitiated)
     private let overlayQueue = DispatchQueue(label: "sh.hub.hotkeyd.overlay")
     private let passthroughQueue = DispatchQueue(label: "sh.hub.hotkeyd.passthrough")
     private let fullscreenGate = DispatchSemaphore(value: 1)
@@ -356,13 +360,15 @@ private final class HubHotkeyDaemon {
         let rawFlags = UInt64(event.flags.rawValue)
         let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
         let otherModifierDown = !event.flags.intersection([
-            .maskControl, .maskAlternate, .maskCommand, .maskAlphaShift, .maskSecondaryFn
+            .maskControl, .maskCommand, .maskAlphaShift, .maskSecondaryFn
         ]).isEmpty
         let gestureEvent = HotkeyGestureEvent(
             type: type == .keyDown ? .keyDown : .flagsChanged,
             keyCode: keyCode,
             leftShiftDown: rawFlags & 0x0002 != 0,
             rightShiftDown: rawFlags & 0x0004 != 0,
+            leftOptionDown: rawFlags & 0x0020 != 0,
+            rightOptionDown: rawFlags & 0x0040 != 0,
             otherModifierDown: otherModifierDown,
             timestamp: event.timestamp
         )
@@ -471,6 +477,8 @@ private final class HubHotkeyDaemon {
                 enqueueOverlayState(visible)
             case .toggleFullscreen:
                 enqueueFullscreenAction(recognizedAt: Date())
+            case .toggleNotchGap:
+                enqueueNotchGapAction(recognizedAt: Date())
             }
         }
     }
@@ -560,6 +568,50 @@ private final class HubHotkeyDaemon {
             $0.lastFullscreenActionError = message
         }
         log(message)
+    }
+
+    private func enqueueNotchGapAction(recognizedAt: Date) {
+        notchGapQueue.async { [weak self] in
+            guard let self else { return }
+            let age = Date().timeIntervalSince(recognizedAt)
+            guard age >= 0 && age <= 1 else {
+                self.mutateStatus { $0.droppedNotchGapActionCount += 1 }
+                return
+            }
+            self.runNotchGapToggle()
+        }
+    }
+
+    private func runNotchGapToggle() {
+        let path = HotkeyPaths.configDirectory + "/notch_gap"
+        let current = (try? String(contentsOfFile: path, encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let next = current == "off" ? "on" : "off"
+        do {
+            try FileManager.default.createDirectory(
+                atPath: HotkeyPaths.configDirectory,
+                withIntermediateDirectories: true
+            )
+            try (next + "\n").write(toFile: path, atomically: true, encoding: .utf8)
+        } catch {
+            let message = "could not write notch_gap: \(error.localizedDescription)"
+            mutateStatus { $0.lastNotchGapToggleError = message }
+            log(message)
+            return
+        }
+        mutateStatus {
+            $0.notchGapToggleCount += 1
+            $0.lastNotchGapToggleError = nil
+        }
+        signalBarRefresh()
+    }
+
+    private func signalBarRefresh() {
+        // The setting is already saved; a missing or restarted bar picks it up on its next refresh.
+        guard let identity = readBarIdentity(), processIsUnchanged(identity) else { return }
+        if kill(identity.pid, SIGUSR1) != 0 {
+            mutateStatus { $0.lastNotchGapToggleError = "could not signal the Hub Bar" }
+        }
     }
 
     private func sendOverlayState(_ visible: Bool, immediate: Bool = false) {
