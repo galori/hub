@@ -119,18 +119,15 @@ run_deploy() {
 
 @test "install creates default apps.json when absent" {
     [[ ! -f "$APPS_FILE" ]]
-    bash -c "
-        export APPS_FILE='$APPS_FILE'
-        mkdir -p '\$(dirname '$APPS_FILE')'
-        if [[ ! -f '$APPS_FILE' ]]; then
-            cat > '$APPS_FILE' << 'APPS_EOF'
+    mkdir -p "$(dirname "$APPS_FILE")"
+    if [[ ! -f "$APPS_FILE" ]]; then
+        cat > "$APPS_FILE" << 'APPS_EOF'
 [
-  {\"name\": \"iTerm2\", \"launch\": \"osascript\", \"icon\": \"iTerm2\"},
-  {\"name\": \"Google Chrome\", \"launch\": \"open -na Chrome\", \"icon\": \"Google Chrome\"}
+  {"name": "iTerm2", "launch": "osascript", "icon": "iTerm2"},
+  {"name": "Google Chrome", "launch": "open -na Chrome", "icon": "Google Chrome"}
 ]
 APPS_EOF
-        fi
-    "
+    fi
     [[ -f "$APPS_FILE" ]]
     jq . "$APPS_FILE" >/dev/null 2>&1   # valid JSON
 }

@@ -19,3 +19,14 @@ jobs:
 
       - name: Run tests (skip Swift compile)
         run: SKIP_SWIFT_COMPILE=1 bats test/
+
+  test-swift:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install bats-core
+        run: brew install bats-core
+
+      - name: Run Swift compile and policy tests
+        run: bats test/06_swift_compile.bats test/10_swift_spatial_order.bats test/17_unit_hub_bar_fit.bats test/21_unit_menu_bar_reveal_metric.bats test/29_unit_pill_drop_target.bats test/35_swift_hotkey_gestures.bats test/36_swift_hotkey_recovery_policy.bats test/37_swift_hotkey_protocol.bats test/40_swift_passthrough_policy.bats

@@ -48,7 +48,7 @@ if [ -n "${HUB_WORKSPACE_UID:-}" ] && [ -f "$WORKSPACES_FILE" ]; then
     fi
 fi
 if [ -z "$WS_ID" ] && [ -n "${HUB_WORKSPACE_ID:-}" ] && [ -f "$WORKSPACES_FILE" ]; then
-    _MATCH=$(jq -r --arg id "$HUB_WORKSPACE_ID" --arg cwd "$CWD" '.[] | select(.workspace_id == $id and (.uid // "") == "" or (.workspace_id == $id and $cwd != "" and (.path as $p | $cwd | startswith($p)))) | [.workspace_id, .name] | @tsv' "$WORKSPACES_FILE" 2>/dev/null | head -1)
+    _MATCH=$(jq -r --arg id "$HUB_WORKSPACE_ID" --arg cwd "$CWD" '.[] | select(.workspace_id == $id and (.uid // "") == "" or (.workspace_id == $id and $cwd != "" and (.path as $p | $cwd == $p or ($cwd | startswith($p + "/"))))) | [.workspace_id, .name] | @tsv' "$WORKSPACES_FILE" 2>/dev/null | head -1)
     if [ -n "$_MATCH" ]; then
         IFS=$'\t' read -r WS_ID WS_NAME <<< "$_MATCH"
     fi
@@ -61,7 +61,7 @@ if [ -z "$WS_ID" ] && [ -n "$CWD" ] && [ -f "$WORKSPACES_FILE" ]; then
     _BEST_NAME=""
     while IFS=$'\t' read -r id name path; do
         [ -z "$path" ] && continue
-        if [[ "$CWD" == "$path"* ]]; then
+        if [[ "$CWD" == "$path" || "$CWD" == "$path"/* ]]; then
             _LEN="${#path}"
             if [ "$_LEN" -gt "$_BEST_LEN" ]; then
                 _BEST_LEN="$_LEN"

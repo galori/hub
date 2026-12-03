@@ -9,7 +9,7 @@
 
 set -euo pipefail
 
-INPUT=$(timeout 10 cat 2>/dev/null || true)
+INPUT=$(cat 2>/dev/null || true)
 
 # Skip non-interactive invocations (e.g. claude -p from scripts)
 is_non_interactive() {
@@ -74,7 +74,7 @@ if [ -n "${HUB_WORKSPACE_UID:-}" ] && [ -f "$WORKSPACES_FILE" ]; then
     [ -n "$_MATCH" ] && WS_ID="$_MATCH"
 fi
 if [ -z "$WS_ID" ] && [ -n "${HUB_WORKSPACE_ID:-}" ] && [ -f "$WORKSPACES_FILE" ]; then
-    _MATCH=$(jq -r --arg id "$HUB_WORKSPACE_ID" --arg cwd "$CWD" '.[] | select(.workspace_id == $id and (.uid // "") == "" or (.workspace_id == $id and $cwd != "" and (.path as $p | $cwd | startswith($p)))) | .workspace_id' "$WORKSPACES_FILE" 2>/dev/null | head -1)
+    _MATCH=$(jq -r --arg id "$HUB_WORKSPACE_ID" --arg cwd "$CWD" '.[] | select(.workspace_id == $id and (.uid // "") == "" or (.workspace_id == $id and $cwd != "" and (.path as $p | $cwd == $p or ($cwd | startswith($p + "/"))))) | .workspace_id' "$WORKSPACES_FILE" 2>/dev/null | head -1)
     [ -n "$_MATCH" ] && WS_ID="$_MATCH"
 fi
 
@@ -84,7 +84,7 @@ if [ -z "$WS_ID" ] && [ -n "$CWD" ] && [ -f "$WORKSPACES_FILE" ]; then
     _BEST_ID=""
     while IFS=$'\t' read -r id name path; do
         [ -z "$path" ] && continue
-        if [[ "$CWD" == "$path"* ]]; then
+        if [[ "$CWD" == "$path" || "$CWD" == "$path"/* ]]; then
             _LEN="${#path}"
             if [ "$_LEN" -gt "$_BEST_LEN" ]; then
                 _BEST_LEN="$_LEN"

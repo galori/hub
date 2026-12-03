@@ -267,6 +267,16 @@ _hub_lock_release() {
     rmdir "${1:-$HUB_LOCK_DIR}" 2>/dev/null || true
 }
 
+# Atomic workspaces.json write: mktemp in the same directory + rename, so a
+# crash or `set -e` abort mid-write never leaves a truncated JSON file.
+_hub_write_workspaces() {
+    local content="$1"
+    local tmp
+    tmp="$(mktemp "$(dirname "$WORKSPACES_FILE")/.workspaces.XXXXXX")" || return 1
+    printf '%s' "$content" > "$tmp" || { rm -f "$tmp"; return 1; }
+    mv -f "$tmp" "$WORKSPACES_FILE"
+}
+
 # --- Overlay helpers ---
 
 OVERLAY_PID=""
@@ -951,7 +961,7 @@ build_http_handler() {
 
     cleanup_stale_http_handlers "$app"
 
-    if [[ -f "$bin" ]] && [[ "$bin" -nt "$src" ]] && [[ "$bin" -nt "${BASH_SOURCE[0]}" ]]; then
+    if [[ -f "$bin" ]] && [[ "$bin" -nt "$src" ]] && [[ "$bin" -nt "$THEME_SRC" ]] && [[ "$bin" -nt "${BASH_SOURCE[0]}" ]]; then
         info "$display_name.app up to date"
         return
     fi
@@ -1346,10 +1356,16 @@ deploy_aerospace_config() {
 
     echo "$REPO_DIR/scripts/hub" > "$HUB_CONFIG_DIR/hub_path"
 
-    local legacy_sb_dir="$HOME/.config/sketchybar"
+    local legacy_sb_dir="${HUB_HOME}/.config/sketchybar"
     if [[ -d "$legacy_sb_dir" ]]; then
-        rm -rf "$legacy_sb_dir"
-        success "removed legacy sketchybar config"
+        if grep -q "hub" "$legacy_sb_dir"/sketchybarrc 2>/dev/null || [[ -f "$legacy_sb_dir/.managed_by_hub" ]]; then
+            rm -rf "$legacy_sb_dir"
+            success "removed legacy sketchybar config"
+        else
+            local _sb_bak="${legacy_sb_dir}.bak.$(date +%s)"
+            mv "$legacy_sb_dir" "$_sb_bak"
+            warn "moved unmanaged sketchybar config to $_sb_bak"
+        fi
     fi
     local legacy_labels="$HUB_CONFIG_DIR/sketchybar_labels"
     if [[ -f "$legacy_labels" ]]; then
@@ -1991,7 +2007,7 @@ _create_workspace() {
               + (if $color != "" then {color: $color} else {} end)
               + (if $monitor != "" then {monitor: $monitor} else {} end)]')"
 
-    echo "$updated" > "$WORKSPACES_FILE"
+    _hub_write_workspaces "$updated"
     _hub_lock_release
     success "Saved to $WORKSPACES_FILE"
 
@@ -2384,7 +2400,17 @@ _build_prompt_cmd() {
     local ws_uid quoted_uid
     ws_uid="$(jq -r --arg id "$ws_id" '[.[] | select(.workspace_id == $id) | .uid // empty][0] // empty' "$WORKSPACES_FILE" 2>/dev/null || true)"
     quoted_uid=$(printf '%q' "$ws_uid")
-    quoted_bin=$(printf '%q' "$claude_bin")
+    # Quote each word of claude_binary separately so a multi-word value
+    # (e.g. 'claude --dangerously-skip-permissions') splits into argv in the
+    # inner shell. Quoting the whole string at once would escape the spaces
+    # and collapse it to a single word (command not found).
+    quoted_bin=""
+    local _cb_word _cb_q
+    for _cb_word in $claude_bin; do
+        _cb_q=$(printf '%q' "$_cb_word")
+        quoted_bin="${quoted_bin:+$quoted_bin }$_cb_q"
+    done
+    [[ -n "$quoted_bin" ]] || quoted_bin=$(printf '%q' "$claude_bin")
     quoted_pf=$(printf '%q' "$prompt_file")
     quoted_path=$(printf '%q' "$ws_path")
     cat > "$wrapper_script" <<WRAPPER
@@ -2392,6 +2418,7 @@ _build_prompt_cmd() {
 source "\$HOME/.zshrc" 2>/dev/null
 export HUB_WORKSPACE_ID=${quoted_id}
 export HUB_WORKSPACE_UID=${quoted_uid}
+export HUB_WORKSPACE_ENV_AUTO=0
 cd -- ${quoted_path} || { print -u2 -- "Hub: could not enter the workspace"; exec "\$SHELL" -il; }
 exec "\$SHELL" -i -c '${quoted_bin} "\$1"; exec "\$SHELL" -i' zsh "\$(cat ${quoted_pf})"
 WRAPPER
@@ -2476,7 +2503,7 @@ cmd_rename() {
     updated="$(jq --arg id "$ws_id" --arg name "$new_name" \
         '[.[] | if .workspace_id == $id then .name = $name else . end]' \
         "$WORKSPACES_FILE")"
-    echo "$updated" > "$WORKSPACES_FILE"
+    _hub_write_workspaces "$updated"
     _hub_lock_release
 
     update_hub_bar_label "$ws_id" "$new_name"
@@ -2555,7 +2582,7 @@ _set_workspace_monitor() {
     local updated
     updated="$(jq --arg id "$ws_id" --arg m "$mon_name" \
         'map(if .workspace_id == $id then .monitor = $m else . end)' "$WORKSPACES_FILE")" \
-        && echo "$updated" > "$WORKSPACES_FILE"
+        && _hub_write_workspaces "$updated"
     _hub_lock_release
 }
 
@@ -2908,7 +2935,7 @@ cmd_remove() {
         _hub_lock_acquire || return 1
         local updated
         updated="$(jq --arg id "$ws_id" '[.[] | select(.workspace_id != $id)]' "$WORKSPACES_FILE")"
-        echo "$updated" > "$WORKSPACES_FILE"
+        _hub_write_workspaces "$updated"
         _hub_lock_release
     fi
 
@@ -4703,7 +4730,7 @@ ensure_general_workspace() {
     if [[ -z "$already" ]]; then
         local updated
         updated="$(echo "$existing" | jq '. + [{name: "General", path: $ENV.HOME, root_repo: "", workspace_id: "Z"}]')"
-        echo "$updated" > "$WORKSPACES_FILE"
+        _hub_write_workspaces "$updated"
         _hub_lock_release
         update_hub_bar_label "Z" "General"
         success "Created General workspace (Z)"
@@ -5112,7 +5139,7 @@ cmd_down() {
     if pgrep -q AeroSpace; then
         # aerospace enable off can hang if AeroSpace is in a broken state; use a timeout
         # and fall back to a direct kill so hub down never freezes.
-        if ! timeout 3 aerospace enable off 2>/dev/null; then
+        if ! _run_with_timeout 3 aerospace enable off 2>/dev/null; then
             killall AeroSpace 2>/dev/null || true
         fi
         success "AeroSpace disabled"
