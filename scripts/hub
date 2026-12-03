@@ -710,6 +710,7 @@ compile_swift() {
 
 compile_all() {
     echo -e "${bold}Compiling Swift binaries...${reset}"
+    HUB_HOTKEYD_REFRESHED=false
     # UI binaries are compiled with theme.swift; CLI-only helpers are compiled standalone.
     compile_swift "new_workspace_dialog" "$DIALOG_SRC"        "$DIALOG_BIN"        "$THEME_SRC"
     compile_swift "confirm_dialog"       "$CONFIRM_SRC"       "$CONFIRM_BIN"       "$THEME_SRC"
@@ -721,7 +722,15 @@ compile_all() {
     compile_swift "command_palette"      "$COMMAND_PALETTE_SRC" "$COMMAND_PALETTE_BIN" "$THEME_SRC"
     compile_swift "log_viewer"           "$LOG_VIEWER_SRC"    "$LOG_VIEWER_BIN"    "$THEME_SRC"
     compile_swift "hub_bar"              "$HUB_BAR_SRC"         "$HUB_BAR_BIN"         "$THEME_SRC" "$HOTKEY_PROTOCOL_SRC"
+    local _hotkeyd_before="" _hotkeyd_after=""
+    [[ -f "$HUB_HOTKEYS_BIN" ]] && _hotkeyd_before="$(shasum -a 256 "$HUB_HOTKEYS_BIN" 2>/dev/null | awk '{print $1}')"
     compile_swift "hub_hotkeyd"          "$HOTKEY_DAEMON_SRC"   "$HUB_HOTKEYS_BIN"     "$HOTKEY_PROTOCOL_SRC" "$HOTKEY_GESTURE_SRC" "$HOTKEY_RECOVERY_POLICY_SRC" "$HOTKEY_PASSTHROUGH_POLICY_SRC"
+    [[ -f "$HUB_HOTKEYS_BIN" ]] && _hotkeyd_after="$(shasum -a 256 "$HUB_HOTKEYS_BIN" 2>/dev/null | awk '{print $1}')"
+    # Swapping the helper binary revokes its Input Monitoring grant, so
+    # remember the refresh for the end-of-install warning.
+    if [[ -n "$_hotkeyd_after" && "$_hotkeyd_before" != "$_hotkeyd_after" ]]; then
+        HUB_HOTKEYD_REFRESHED=true
+    fi
     # CLI-only helpers — no UI, no theme
     compile_swift "browser_ctl"          "$BROWSER_CTL_SRC"   "$BROWSER_CTL_BIN"
     compile_swift "spatial_order"        "$SPATIAL_ORDER_SRC" "$SPATIAL_ORDER_BIN"
@@ -1546,6 +1555,28 @@ deploy_claude_commands() {
     done
 }
 
+# check_hotkeys_input_monitoring — warn when Hub Hotkeys lost (or may lose)
+# its Input Monitoring grant. Replacing the helper binary revokes the macOS
+# grant, which silently disables every modifier gesture (double-tap Right
+# Shift / Right Option, both Shifts) until the user re-grants it.
+check_hotkeys_input_monitoring() {
+    local status_file="$HUB_RUNTIME_DIR/hub-hotkeyd-status.json"
+    local permission="" tap=""
+    if [[ -f "$status_file" ]] && command -v jq >/dev/null 2>&1; then
+        permission="$(jq -r '.inputMonitoringPermission // empty' "$status_file" 2>/dev/null || true)"
+        tap="$(jq -r '.tapHealth // empty' "$status_file" 2>/dev/null || true)"
+    fi
+    if [[ "${HUB_HOTKEYD_REFRESHED:-false}" == "true" ]]; then
+        warn "Hub Hotkeys helper was updated — macOS may have revoked its Input Monitoring grant (now: ${permission:-unknown} / ${tap:-unknown})."
+        warn "If modifier gestures stop working, re-grant it: hub hotkeys request-access, enable Hub Hotkeys.app in System Settings → Privacy & Security → Input Monitoring, then hub hotkeys restart."
+        return 0
+    fi
+    if [[ -n "$permission" && "$permission" != "granted" ]] || [[ "$tap" == "permissionRequired" || "$tap" == "unavailable" ]]; then
+        warn "Hub Hotkeys Input Monitoring is not granted (now: ${permission:-unknown} / ${tap:-unknown}) — modifier gestures are disabled."
+        warn "Fix it with: hub hotkeys request-access, then enable Hub Hotkeys.app in System Settings → Privacy & Security → Input Monitoring and run hub hotkeys restart."
+    fi
+}
+
 reload_running_services() {
     if [[ -f "$HUB_BAR_PIDFILE" ]]; then
         hub_environment_reload_services
@@ -1730,6 +1761,11 @@ cmd_install() {
     else
         reload_running_services
     fi
+
+    # Replacing the Hotkeys helper revokes its Input Monitoring grant and
+    # silently disables every modifier gesture until it is re-granted.
+    echo
+    check_hotkeys_input_monitoring
 
     echo
     rm -f "$KEYS_CACHE"
