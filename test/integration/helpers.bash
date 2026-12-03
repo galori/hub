@@ -345,14 +345,13 @@ wait_for() {
     local timeout="$1"
     local description="$2"
     local expr="$3"
-    local elapsed=0
+    local deadline=$(( SECONDS + timeout ))
 
-    while [[ "$elapsed" -lt "$timeout" ]]; do
+    while [[ "$SECONDS" -lt "$deadline" ]]; do
         if eval "$expr" 2>/dev/null; then
             return 0
         fi
         sleep 0.5
-        elapsed=$(( elapsed + 1 ))
     done
 
     echo "wait_for: timed out after ${timeout}s waiting for: ${description}" >&2
