@@ -1574,7 +1574,7 @@ deploy_claude_commands() {
 # check_hotkeys_input_monitoring — warn when Hub Hotkeys lost (or may lose)
 # its Input Monitoring grant. Replacing the helper binary revokes the macOS
 # grant, which silently disables every modifier gesture (double-tap Right
-# Shift / Right Option, both Shifts) until the user re-grants it.
+# Shift, both Shifts) until the user re-grants it.
 check_hotkeys_input_monitoring() {
     local status_file="$HUB_RUNTIME_DIR/hub-hotkeyd-status.json"
     local permission="" tap=""
