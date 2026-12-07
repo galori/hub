@@ -17,5 +17,6 @@
 
     [[ "$body" == *'func restoreDialogFocus()'* ]]
     [[ "$body" == *'win.orderFrontRegardless()'* ]]
-    [[ "$body" == *'DispatchQueue.main.async { restoreDialogFocus() }'* ]]
+    [[ "$body" == *'let previousLevel = win.level'* ]]
+    [[ "$body" == *'win.level = previousLevel'* ]]
 }
