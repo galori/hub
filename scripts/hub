@@ -894,7 +894,13 @@ PLIST
 # install that is refreshing it. HUB_SKIP_AUTOUPDATE=1 skips it entirely.
 deploy_autoupdate_launch_agent() {
     [[ "${HUB_SKIP_AUTOUPDATE:-0}" == "1" ]] && return 0
-    local plist="$HUB_AUTOUPDATE_PLIST"
+    # A job pointing into a throwaway worktree would break once it is removed.
+    if [[ "$REPO_DIR" == */.worktrees/* ]]; then
+        info "Skipped daily auto-update (running from a worktree)"
+        return 0
+    fi
+    local plist="$HUB_AUTOUPDATE_PLIST" old_plist=""
+    [[ -f "$plist" ]] && old_plist="$(cat "$plist")"
     local escaped_script escaped_path escaped_config escaped_runtime escaped_log
     escaped_script="$(plist_xml_escape "$REPO_DIR/scripts/hub")"
     escaped_path="$(plist_xml_escape "$PATH")"
@@ -902,6 +908,11 @@ deploy_autoupdate_launch_agent() {
     escaped_runtime="$(plist_xml_escape "$HUB_RUNTIME_DIR")"
     escaped_log="$(plist_xml_escape "$HUB_RUNTIME_DIR/hub-autoupdate.log")"
     mkdir -p "$(dirname "$plist")" "$HUB_RUNTIME_DIR"
+    # Keep the log from growing without bound.
+    if [[ -f "$HUB_RUNTIME_DIR/hub-autoupdate.log" ]] \
+        && [[ "$(wc -c < "$HUB_RUNTIME_DIR/hub-autoupdate.log")" -gt 1048576 ]]; then
+        : > "$HUB_RUNTIME_DIR/hub-autoupdate.log"
+    fi
 
     cat > "$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -941,7 +952,17 @@ PLIST
 
     local domain="gui/$(id -u)"
     if launchctl print "$domain/$HUB_AUTOUPDATE_LABEL" >/dev/null 2>&1; then
-        info "Daily auto-update already scheduled"
+        if [[ "$old_plist" != "$(cat "$plist")" && "${XPC_SERVICE_NAME:-}" != "$HUB_AUTOUPDATE_LABEL" ]]; then
+            # Definition changed: reload it, unless this install is the job itself.
+            launchctl bootout "$domain/$HUB_AUTOUPDATE_LABEL" >/dev/null 2>&1 || true
+            if launchctl bootstrap "$domain" "$plist" >/dev/null 2>&1; then
+                success "Daily auto-update reloaded"
+            else
+                warn "Could not reload daily auto-update agent: $plist"
+            fi
+        else
+            info "Daily auto-update already scheduled"
+        fi
     elif launchctl bootstrap "$domain" "$plist" >/dev/null 2>&1; then
         success "Daily auto-update scheduled (hub install every 24h)"
     else
