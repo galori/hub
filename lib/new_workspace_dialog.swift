@@ -281,17 +281,20 @@ func showFilePicker() -> String? {
     panel.canChooseDirectories = true
     panel.allowsMultipleSelection = false
     panel.prompt = "Select"
-    // Keep the dialog above other windows while the panel is open, so it is
-    // never left buried when the panel closes.
     let previousLevel = win.level
-    win.level = .floating
     let result = panel.runModal()
+    // The panel hands activation to another app as it closes, some time after
+    // this returns. Float above that app and retake focus on a short bounded
+    // schedule, then drop back to the normal level so the user can still
+    // switch apps.
+    win.level = .floating
     restoreDialogFocus()
-    // The panel hands activation to another app as it closes, after this
-    // returns; take it back on the next run loop turn.
-    DispatchQueue.main.async {
-        restoreDialogFocus()
-        win.level = previousLevel
+    let retryDelays: [Double] = [0, 0.15, 0.35, 0.75]
+    for (index, delay) in retryDelays.enumerated() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            if !(app.isActive && win.isKeyWindow) { restoreDialogFocus() }
+            if index == retryDelays.count - 1 { win.level = previousLevel }
+        }
     }
     guard result == .OK, let url = panel.url else { return nil }
     return url.path

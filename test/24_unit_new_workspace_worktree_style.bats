@@ -12,11 +12,17 @@
 
 @test "folder picker returns focus to the dialog window" {
     local source_file="$BATS_TEST_DIRNAME/../lib/new_workspace_dialog.swift"
-    local body
-    body="$(<"$source_file")"
+    local picker
+    picker="$(sed -n '/^func showFilePicker() -> String? {/,/^}$/p' "$source_file")"
+    local runModal_line floating_line
+    runModal_line="$(grep -n 'panel.runModal()' <<<"$picker" | cut -d: -f1)"
+    floating_line="$(grep -n 'win.level = .floating' <<<"$picker" | cut -d: -f1)"
 
-    [[ "$body" == *'func restoreDialogFocus()'* ]]
-    [[ "$body" == *'win.orderFrontRegardless()'* ]]
-    [[ "$body" == *'let previousLevel = win.level'* ]]
-    [[ "$body" == *'win.level = previousLevel'* ]]
+    [ -n "$runModal_line" ]
+    [ -n "$floating_line" ]
+    [ "$floating_line" -gt "$runModal_line" ]
+    grep -Fq 'restoreDialogFocus()' <<<"$picker" || false
+    grep -Fq 'asyncAfter' <<<"$picker" || false
+    grep -Fq 'win.level = previousLevel' <<<"$picker" || false
+    grep -Fq 'win.orderFrontRegardless()' "$source_file" || false
 }
