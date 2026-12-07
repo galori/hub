@@ -34,6 +34,7 @@ This is a simple repo. Use a concise title and one-paragraph body; no ticket num
 ## Project Structure
 
 - `scripts/hub` - Main shell script (install, up, down, new, list, remove, rename, open, apps, tree commands)
+- `~/Library/LaunchAgents/sh.hub.autoupdate.plist` - Daily LaunchAgent written by `hub install` (`deploy_autoupdate_launch_agent`); runs `hub install` every 24h, logs to `$HUB_CONFIG_DIR/hub-autoupdate.log`; `HUB_SKIP_AUTOUPDATE=1` skips it
 - `scripts/lib/apps_flow.sh` - Shared helpers for the app-picker and `hub apps` subcommand (sourced by scripts/hub)
 - `scripts/lib/open_url.sh` - Helpers for `hub open-url`: encoding the URL for launch templates, redacting it for logs, and URL groups with their per-group lock and state (sourced by scripts/hub). Must stay bash 3.2 compatible; the HTTP handler starts `hub open-url` with Launch Services' minimal PATH, so it runs under `/bin/bash`
 - `scripts/lib/swift_prebuilt.sh` - Fingerprint-checked prebuilt-binary install helpers (sourced by scripts/hub); lets `hub install` skip swiftc entirely when a matching binary is committed
