@@ -269,15 +269,33 @@ func makeBtn(label: String, shortcut: String? = nil, bg: NSColor, fg: NSColor, b
     return b
 }
 
+func restoreDialogFocus() {
+    app.activate(ignoringOtherApps: true)
+    win.orderFrontRegardless()
+    win.makeKeyAndOrderFront(nil)
+}
+
 func showFilePicker() -> String? {
     let panel = NSOpenPanel()
     panel.canChooseFiles = false
     panel.canChooseDirectories = true
     panel.allowsMultipleSelection = false
     panel.prompt = "Select"
+    let previousLevel = win.level
     let result = panel.runModal()
-    win.makeKeyAndOrderFront(nil)
-    app.activate(ignoringOtherApps: true)
+    // The panel hands activation to another app as it closes, some time after
+    // this returns. Float above that app and retake focus on a short bounded
+    // schedule, then drop back to the normal level so the user can still
+    // switch apps.
+    win.level = .floating
+    restoreDialogFocus()
+    let retryDelays: [Double] = [0, 0.15, 0.35, 0.75]
+    for (index, delay) in retryDelays.enumerated() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            if !(app.isActive && win.isKeyWindow) { restoreDialogFocus() }
+            if index == retryDelays.count - 1 { win.level = previousLevel }
+        }
+    }
     guard result == .OK, let url = panel.url else { return nil }
     return url.path
 }
