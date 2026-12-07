@@ -901,17 +901,20 @@ deploy_autoupdate_launch_agent() {
     fi
     local plist="$HUB_AUTOUPDATE_PLIST" old_plist=""
     [[ -f "$plist" ]] && old_plist="$(cat "$plist")"
-    local escaped_script escaped_path escaped_config escaped_runtime escaped_log
+    local escaped_script escaped_path escaped_config escaped_runtime escaped_log escaped_home escaped_apps escaped_aero
+    escaped_home="$(plist_xml_escape "${HUB_HOME:-$HOME}")"
+    escaped_apps="$(plist_xml_escape "$HUB_APPLICATIONS_DIR")"
+    escaped_aero="$(plist_xml_escape "${AEROSPACE_CONFIG:-$HOME/.aerospace.toml}")"
     escaped_script="$(plist_xml_escape "$REPO_DIR/scripts/hub")"
     escaped_path="$(plist_xml_escape "$PATH")"
     escaped_config="$(plist_xml_escape "$HUB_CONFIG_DIR")"
     escaped_runtime="$(plist_xml_escape "$HUB_RUNTIME_DIR")"
-    escaped_log="$(plist_xml_escape "$HUB_RUNTIME_DIR/hub-autoupdate.log")"
-    mkdir -p "$(dirname "$plist")" "$HUB_RUNTIME_DIR"
+    escaped_log="$(plist_xml_escape "$HUB_CONFIG_DIR/hub-autoupdate.log")"
+    mkdir -p "$(dirname "$plist")" "$HUB_CONFIG_DIR"
     # Keep the log from growing without bound.
-    if [[ -f "$HUB_RUNTIME_DIR/hub-autoupdate.log" ]] \
-        && [[ "$(wc -c < "$HUB_RUNTIME_DIR/hub-autoupdate.log")" -gt 1048576 ]]; then
-        : > "$HUB_RUNTIME_DIR/hub-autoupdate.log"
+    if [[ -f "$HUB_CONFIG_DIR/hub-autoupdate.log" ]] \
+        && [[ "$(wc -c < "$HUB_CONFIG_DIR/hub-autoupdate.log")" -gt 1048576 ]]; then
+        : > "$HUB_CONFIG_DIR/hub-autoupdate.log"
     fi
 
     cat > "$plist" <<PLIST
@@ -930,6 +933,8 @@ deploy_autoupdate_launch_agent() {
     <integer>86400</integer>
     <key>RunAtLoad</key>
     <false/>
+    <key>AbandonProcessGroup</key>
+    <true/>
     <key>StandardOutPath</key>
     <string>$escaped_log</string>
     <key>StandardErrorPath</key>
@@ -942,6 +947,12 @@ deploy_autoupdate_launch_agent() {
         <string>$escaped_config</string>
         <key>HUB_RUNTIME_DIR</key>
         <string>$escaped_runtime</string>
+        <key>HUB_HOME</key>
+        <string>$escaped_home</string>
+        <key>HUB_APPLICATIONS_DIR</key>
+        <string>$escaped_apps</string>
+        <key>AEROSPACE_CONFIG</key>
+        <string>$escaped_aero</string>
         <key>PATH</key>
         <string>$escaped_path</string>
     </dict>
@@ -1856,7 +1867,11 @@ cmd_install() {
     # --- Schedule daily auto-update ---
     echo
     echo -e "${bold}Scheduling auto-update...${reset}"
-    deploy_autoupdate_launch_agent
+    if [[ "$no_reload" == "true" ]]; then
+        info "Skipped daily auto-update (--no-reload)"
+    else
+        deploy_autoupdate_launch_agent
+    fi
 
     # --- Reload running services ---
     echo
