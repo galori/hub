@@ -31,6 +31,8 @@ HUB_HOTKEYS_EXECUTABLE="HubHotkeys"
 : "${HUB_HOTKEYS_BIN:=$HUB_HOTKEYS_APP_PATH/Contents/MacOS/$HUB_HOTKEYS_EXECUTABLE}"
 : "${HUB_HOTKEYS_PLIST:=$HUB_CONFIG_DIR/launchd/sh.hub.hotkeys.plist}"
 HUB_HOTKEYS_LABEL="sh.hub.hotkeys"
+HUB_AUTOUPDATE_LABEL="sh.hub.autoupdate"
+: "${HUB_AUTOUPDATE_PLIST:=$HOME/Library/LaunchAgents/$HUB_AUTOUPDATE_LABEL.plist}"
 : "${HUB_SESSION_FILE:=$HUB_CONFIG_DIR/hub-session}"
 : "${HUB_LIFECYCLE_LOCK_DIR:=$HUB_RUNTIME_DIR/hub-lifecycle.lock}"
 DIALOG_SRC="$LIB_DIR/new_workspace_dialog.swift"
@@ -884,6 +886,67 @@ deploy_hotkeys_launch_agent() {
 </plist>
 PLIST
     chmod 600 "$plist"
+}
+
+# Daily auto-update: a LaunchAgent that runs `hub install` once every 24 hours.
+# The plist is rewritten on every install; the job is only bootstrapped when it
+# is not already loaded, because booting out the running job would kill the
+# install that is refreshing it. HUB_SKIP_AUTOUPDATE=1 skips it entirely.
+deploy_autoupdate_launch_agent() {
+    [[ "${HUB_SKIP_AUTOUPDATE:-0}" == "1" ]] && return 0
+    local plist="$HUB_AUTOUPDATE_PLIST"
+    local escaped_script escaped_path escaped_config escaped_runtime escaped_log
+    escaped_script="$(plist_xml_escape "$REPO_DIR/scripts/hub")"
+    escaped_path="$(plist_xml_escape "$PATH")"
+    escaped_config="$(plist_xml_escape "$HUB_CONFIG_DIR")"
+    escaped_runtime="$(plist_xml_escape "$HUB_RUNTIME_DIR")"
+    escaped_log="$(plist_xml_escape "$HUB_RUNTIME_DIR/hub-autoupdate.log")"
+    mkdir -p "$(dirname "$plist")" "$HUB_RUNTIME_DIR"
+
+    cat > "$plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>$HUB_AUTOUPDATE_LABEL</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>$escaped_script</string>
+        <string>install</string>
+    </array>
+    <key>StartInterval</key>
+    <integer>86400</integer>
+    <key>RunAtLoad</key>
+    <false/>
+    <key>StandardOutPath</key>
+    <string>$escaped_log</string>
+    <key>StandardErrorPath</key>
+    <string>$escaped_log</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HUB_NONINTERACTIVE</key>
+        <string>1</string>
+        <key>HUB_CONFIG_DIR</key>
+        <string>$escaped_config</string>
+        <key>HUB_RUNTIME_DIR</key>
+        <string>$escaped_runtime</string>
+        <key>PATH</key>
+        <string>$escaped_path</string>
+    </dict>
+</dict>
+</plist>
+PLIST
+    chmod 644 "$plist"
+
+    local domain="gui/$(id -u)"
+    if launchctl print "$domain/$HUB_AUTOUPDATE_LABEL" >/dev/null 2>&1; then
+        info "Daily auto-update already scheduled"
+    elif launchctl bootstrap "$domain" "$plist" >/dev/null 2>&1; then
+        success "Daily auto-update scheduled (hub install every 24h)"
+    else
+        warn "Could not load daily auto-update agent: $plist"
+    fi
 }
 
 http_handler_display_name() {
@@ -1768,6 +1831,11 @@ cmd_install() {
     else
         deploy_claude_commands
     fi
+
+    # --- Schedule daily auto-update ---
+    echo
+    echo -e "${bold}Scheduling auto-update...${reset}"
+    deploy_autoupdate_launch_agent
 
     # --- Reload running services ---
     echo
