@@ -82,6 +82,12 @@ run_deploy() {
     grep -q '\[mode.service.binding\]' "$AEROSPACE_CONFIG"
 }
 
+@test "deployed aerospace.toml binds service-mode n to notch-gap toggle" {
+    run_deploy
+    sed -n '/\[mode.service.binding\]/,/^\[mode\./p' "$AEROSPACE_CONFIG" \
+        | grep -E "^ +n = .*notch-gap toggle.*'mode main'"
+}
+
 @test "deployed aerospace.toml contains resolved outer.top" {
     run_deploy
     grep -q 'outer.top =        55' "$AEROSPACE_CONFIG"

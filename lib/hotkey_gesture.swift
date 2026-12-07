@@ -3,7 +3,6 @@ import Foundation
 enum HotkeyGestureAction: Equatable {
     case showClusterOverlay(Bool)
     case toggleFullscreen
-    case toggleNotchGap
 }
 
 enum HotkeyGestureEventType {
@@ -24,16 +23,13 @@ struct HotkeyGestureEvent {
 
 struct HotkeyGestureRecognizer {
     private let rightShiftKeyCode: UInt16 = 60
-    private let rightOptionKeyCode: UInt16 = 61
     private let doubleTapInterval: UInt64 = 400_000_000
     private var firstRightShiftTap: UInt64?
-    private var firstRightOptionTap: UInt64?
     private var clusterOverlayVisible = false
 
     mutating func process(_ event: HotkeyGestureEvent) -> [HotkeyGestureAction] {
         if event.type == .keyDown {
             firstRightShiftTap = nil
-            firstRightOptionTap = nil
             return []
         }
 
@@ -47,12 +43,11 @@ struct HotkeyGestureRecognizer {
         return actions
     }
 
-    // Right Shift double-tap toggles fullscreen; Right Option double-tap toggles
-    // the notch gap. Any other modifier press, or typing, cancels a pending tap.
+    // Right Shift double-tap toggles fullscreen. Any other modifier press, or
+    // typing, cancels a pending tap.
     private mutating func processModifierTap(_ event: HotkeyGestureEvent) -> [HotkeyGestureAction] {
         switch event.keyCode {
         case rightShiftKeyCode:
-            firstRightOptionTap = nil
             if event.otherModifierDown || event.leftShiftDown
                 || event.leftOptionDown || event.rightOptionDown {
                 firstRightShiftTap = nil
@@ -61,19 +56,8 @@ struct HotkeyGestureRecognizer {
             guard event.rightShiftDown else { return [] }
             return consumeDoubleTap(&firstRightShiftTap, at: event.timestamp,
                                     action: .toggleFullscreen)
-        case rightOptionKeyCode:
-            firstRightShiftTap = nil
-            if event.otherModifierDown || event.leftOptionDown
-                || event.leftShiftDown || event.rightShiftDown {
-                firstRightOptionTap = nil
-                return []
-            }
-            guard event.rightOptionDown else { return [] }
-            return consumeDoubleTap(&firstRightOptionTap, at: event.timestamp,
-                                    action: .toggleNotchGap)
         default:
             firstRightShiftTap = nil
-            firstRightOptionTap = nil
             return []
         }
     }
@@ -92,7 +76,6 @@ struct HotkeyGestureRecognizer {
 
     mutating func reset() -> [HotkeyGestureAction] {
         firstRightShiftTap = nil
-        firstRightOptionTap = nil
         guard clusterOverlayVisible else { return [] }
         clusterOverlayVisible = false
         return [.showClusterOverlay(false)]
@@ -100,7 +83,6 @@ struct HotkeyGestureRecognizer {
 
     mutating func synchronize(leftShiftDown: Bool, rightShiftDown: Bool) -> [HotkeyGestureAction] {
         firstRightShiftTap = nil
-        firstRightOptionTap = nil
         clusterOverlayVisible = leftShiftDown && rightShiftDown
         return [.showClusterOverlay(clusterOverlayVisible)]
     }
