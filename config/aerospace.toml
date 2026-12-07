@@ -243,6 +243,7 @@ run = ['exec-and-forget __HUB_SCRIPT__ nudge-float-window $AEROSPACE_WINDOW_ID']
     esc = ['reload-config', 'mode main', 'exec-and-forget /bin/sh -c "rm -f /tmp/hub_service_mode && __HUB_SCRIPT__ bar-refresh"']
     r = ['flatten-workspace-tree', 'mode main', 'exec-and-forget /bin/sh -c "rm -f /tmp/hub_service_mode && __HUB_SCRIPT__ bar-refresh"'] # reset layout
     f = ['layout floating tiling', 'mode main', 'exec-and-forget /bin/sh -c "rm -f /tmp/hub_service_mode && __HUB_SCRIPT__ bar-refresh"'] # Toggle between floating and tiling layout
+    n = ['exec-and-forget __HUB_SCRIPT__ notch-gap toggle', 'mode main', 'exec-and-forget /bin/sh -c "rm -f /tmp/hub_service_mode && __HUB_SCRIPT__ bar-refresh"'] # Toggle ignoring the notch
     backspace = ['close-all-windows-but-current', 'mode main', 'exec-and-forget /bin/sh -c "rm -f /tmp/hub_service_mode && __HUB_SCRIPT__ bar-refresh"']
 
     alt-shift-h = ['join-with left', 'mode main', 'exec-and-forget /bin/sh -c "rm -f /tmp/hub_service_mode && __HUB_SCRIPT__ bar-refresh"']

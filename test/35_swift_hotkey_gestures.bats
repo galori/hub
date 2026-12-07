@@ -88,40 +88,12 @@ _ = gestures.synchronize(leftShiftDown: false, rightShiftDown: false)
 expect([], gestures.process(flags(60, 7_100_000_000, right: true)),
        "tap interruption clears pending history")
 
-// Right Option double-tap toggles the notch gap.
+// Right Option double-tap no longer does anything (notch gap lives in service mode).
 _ = gestures.reset()
-expect([], gestures.process(flags(61, 8_000_000_000, rightOption: true)), "first right option")
-expect([], gestures.process(flags(61, 8_050_000_000, rightOption: false)), "right option release")
-expect([.toggleNotchGap], gestures.process(flags(61, 8_399_000_000, rightOption: true)),
-       "right option double tap")
-
-_ = gestures.reset()
-_ = gestures.process(flags(61, 8_500_000_000, rightOption: true))
-_ = gestures.process(flags(61, 8_550_000_000, rightOption: false))
-expect([], gestures.process(flags(61, 8_950_000_000, rightOption: true)),
-       "right option double tap at exact threshold")
-
-_ = gestures.reset()
-_ = gestures.process(flags(61, 9_000_000_000, rightOption: true))
-_ = gestures.process(flags(61, 9_050_000_000, rightOption: false))
-expect([], gestures.process(key(9_100_000_000)), "typing cancels a pending option tap")
-_ = gestures.process(flags(61, 9_200_000_000, rightOption: true))
-expect([], gestures.process(flags(61, 9_250_000_000, rightOption: false)),
-       "typing does not toggle the notch gap")
-
-_ = gestures.reset()
-_ = gestures.process(flags(61, 10_000_000_000, rightOption: true))
-_ = gestures.process(flags(61, 10_050_000_000, rightOption: false))
-_ = gestures.process(flags(56, 10_100_000_000, left: true))
-expect([], gestures.process(flags(61, 10_200_000_000, rightOption: true)),
-       "a shift press cancels a pending option tap")
-
-_ = gestures.reset()
-_ = gestures.process(flags(60, 11_000_000_000, right: true))
-_ = gestures.process(flags(60, 11_050_000_000, right: false))
-_ = gestures.process(flags(61, 11_100_000_000, rightOption: true))
-expect([], gestures.process(flags(61, 11_150_000_000, rightOption: false)),
-       "shifts and options do not share tap history")
+_ = gestures.process(flags(61, 8_000_000_000, rightOption: true))
+_ = gestures.process(flags(61, 8_050_000_000, rightOption: false))
+expect([], gestures.process(flags(61, 8_399_000_000, rightOption: true)),
+       "right option double tap is ignored")
 SWIFT
     swiftc -O -o "$COMPILE_OUT/hotkey_gestures" \
         "$REPO_DIR/lib/hotkey_gesture.swift" "$COMPILE_OUT/main.swift"
