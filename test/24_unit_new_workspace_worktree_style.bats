@@ -9,3 +9,13 @@
     [[ "$picker_body" == *'let rowColor = isRoot ? Theme.Color.accentBlue : Theme.Color.textPrimary'* ]]
     [[ "$picker_body" == *'.foregroundColor: rowColor'* ]]
 }
+
+@test "folder picker returns focus to the dialog window" {
+    local source_file="$BATS_TEST_DIRNAME/../lib/new_workspace_dialog.swift"
+    local body
+    body="$(<"$source_file")"
+
+    [[ "$body" == *'func restoreDialogFocus()'* ]]
+    [[ "$body" == *'win.orderFrontRegardless()'* ]]
+    [[ "$body" == *'DispatchQueue.main.async { restoreDialogFocus() }'* ]]
+}

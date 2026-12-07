@@ -269,15 +269,26 @@ func makeBtn(label: String, shortcut: String? = nil, bg: NSColor, fg: NSColor, b
     return b
 }
 
+func restoreDialogFocus() {
+    app.activate(ignoringOtherApps: true)
+    win.orderFrontRegardless()
+    win.makeKeyAndOrderFront(nil)
+}
+
 func showFilePicker() -> String? {
     let panel = NSOpenPanel()
     panel.canChooseFiles = false
     panel.canChooseDirectories = true
     panel.allowsMultipleSelection = false
     panel.prompt = "Select"
+    // Keep the dialog above other windows while the panel is open, so it is
+    // never left buried when the panel closes.
+    win.level = .floating
     let result = panel.runModal()
-    win.makeKeyAndOrderFront(nil)
-    app.activate(ignoringOtherApps: true)
+    restoreDialogFocus()
+    // The panel hands activation to another app as it closes, after this
+    // returns; take it back on the next run loop turn.
+    DispatchQueue.main.async { restoreDialogFocus() }
     guard result == .OK, let url = panel.url else { return nil }
     return url.path
 }
