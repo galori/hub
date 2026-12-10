@@ -549,9 +549,16 @@ func relayout() {
     cv.layoutSubtreeIfNeeded()
     let fittingSize = cv.fittingSize
     let finalH = max(fittingSize.height + 8, 120)
+    let visibleFrame = screen.visibleFrame
+    let preferredY = sf.midY - finalH / 2 + 80
+    let lowerY = visibleFrame.minY + 16
+    let upperY = visibleFrame.maxY - finalH - 16
+    let finalY = finalH <= visibleFrame.height - 32
+        ? min(max(preferredY, lowerY), upperY)
+        : visibleFrame.midY - finalH / 2
     let finalRect = NSRect(
         x: sf.midX - dialogW / 2,
-        y: sf.midY - finalH / 2 + 80,
+        y: finalY,
         width: dialogW,
         height: finalH
     )
@@ -942,6 +949,30 @@ func showPickWorktree(repoRoot: String, worktrees: [Worktree], manager: [String:
     subtitleLabel.textColor = Theme.Color.textMuted
     addView(subtitleLabel)
 
+    let scrollView = NSScrollView()
+    scrollView.translatesAutoresizingMaskIntoConstraints = false
+    scrollView.hasVerticalScroller = true
+    scrollView.autohidesScrollers = false
+    scrollView.drawsBackground = false
+    scrollView.wantsLayer = true
+    scrollView.layer?.backgroundColor = Theme.Color.inputField.cgColor
+    scrollView.layer?.cornerRadius = Theme.Radius.control
+    scrollView.scrollerStyle = .legacy
+    if let scroller = scrollView.verticalScroller {
+        scroller.knobStyle = .light
+    }
+    addView(scrollView)
+
+    let clipView = scrollView.contentView
+    let stackContainer = FlippedView()
+    stackContainer.translatesAutoresizingMaskIntoConstraints = false
+    scrollView.documentView = stackContainer
+    NSLayoutConstraint.activate([
+        stackContainer.topAnchor.constraint(equalTo: clipView.topAnchor),
+        stackContainer.leadingAnchor.constraint(equalTo: clipView.leadingAnchor),
+        stackContainer.trailingAnchor.constraint(equalTo: clipView.trailingAnchor),
+    ])
+
     class WtAction: NSObject {
         let path: String
         let root: String
@@ -957,8 +988,8 @@ func showPickWorktree(repoRoot: String, worktrees: [Worktree], manager: [String:
 
     let backToHere = { showPickWorktree(repoRoot: repoRoot, worktrees: worktrees, manager: manager) }
 
-    var prevAnchor: NSLayoutYAxisAnchor = subtitleLabel.bottomAnchor
     var actions: [WtAction] = []
+    var worktreeButtons: [NSButton] = []
 
     for (i, wt) in worktrees.enumerated() {
         let isRoot = (wt.path == repoRoot)
@@ -990,15 +1021,28 @@ func showPickWorktree(repoRoot: String, worktrees: [Worktree], manager: [String:
         btn.target = action; btn.action = #selector(WtAction.pick(_:))
         objc_setAssociatedObject(btn, "a\(i)", action, .OBJC_ASSOCIATION_RETAIN)
 
-        addView(btn)
+        stackContainer.addSubview(btn)
+        worktreeButtons.append(btn)
         NSLayoutConstraint.activate([
-            btn.topAnchor.constraint(equalTo: prevAnchor, constant: prevAnchor === subtitleLabel.bottomAnchor ? 12 : 2),
-            btn.leadingAnchor.constraint(equalTo: cv.leadingAnchor, constant: 8),
-            btn.trailingAnchor.constraint(equalTo: cv.trailingAnchor, constant: -8),
+            btn.topAnchor.constraint(equalTo: i == 0 ? stackContainer.topAnchor : worktreeButtons[i - 1].bottomAnchor,
+                                      constant: 2),
+            btn.leadingAnchor.constraint(equalTo: stackContainer.leadingAnchor),
+            btn.trailingAnchor.constraint(equalTo: stackContainer.trailingAnchor),
             btn.heightAnchor.constraint(equalToConstant: 34),
         ])
-        prevAnchor = btn.bottomAnchor
     }
+
+    if let lastButton = worktreeButtons.last {
+        lastButton.bottomAnchor.constraint(equalTo: stackContainer.bottomAnchor, constant: -2).isActive = true
+    } else {
+        stackContainer.heightAnchor.constraint(equalToConstant: 1).isActive = true
+    }
+
+    let worktreeContentHeight = CGFloat(worktrees.count) * 36 + 2
+    let pickerChromeHeight: CGFloat = 24 + titleLabel.fittingSize.height + 6
+        + subtitleLabel.fittingSize.height + 12 + 6 + 1 + 2 + 34 + 14 + 34 + 20 + 8
+    let maxListHeight = max(1, screen.visibleFrame.height - pickerChromeHeight - 32)
+    let listHeight = min(worktreeContentHeight, maxListHeight)
 
     let sep = NSView()
     sep.translatesAutoresizingMaskIntoConstraints = false
@@ -1056,7 +1100,11 @@ func showPickWorktree(repoRoot: String, worktrees: [Worktree], manager: [String:
         titleLabel.leadingAnchor.constraint(equalTo: cv.leadingAnchor, constant: 28),
         subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 6),
         subtitleLabel.leadingAnchor.constraint(equalTo: cv.leadingAnchor, constant: 28),
-        sep.topAnchor.constraint(equalTo: prevAnchor, constant: 6),
+        scrollView.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 12),
+        scrollView.leadingAnchor.constraint(equalTo: cv.leadingAnchor, constant: 8),
+        scrollView.trailingAnchor.constraint(equalTo: cv.trailingAnchor, constant: -8),
+        scrollView.heightAnchor.constraint(equalToConstant: listHeight),
+        sep.topAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: 6),
         sep.leadingAnchor.constraint(equalTo: cv.leadingAnchor, constant: 8),
         sep.trailingAnchor.constraint(equalTo: cv.trailingAnchor, constant: -8),
         sep.heightAnchor.constraint(equalToConstant: 1),
@@ -1076,12 +1124,43 @@ func showPickWorktree(repoRoot: String, worktrees: [Worktree], manager: [String:
     ])
 
     relayout()
+    scrollView.contentView.scroll(to: .zero)
+    scrollView.reflectScrolledClipView(scrollView.contentView)
+
+    var selectedIndex = 0
+    func updateWorktreeSelection(scrollSelectedRowIntoView: Bool) {
+        guard !worktreeButtons.isEmpty else { return }
+        for (index, button) in worktreeButtons.enumerated() {
+            button.layer?.backgroundColor = index == selectedIndex
+                ? Theme.Color.accentBlueSoft.cgColor
+                : NSColor.clear.cgColor
+        }
+        if scrollSelectedRowIntoView {
+            let button = worktreeButtons[selectedIndex]
+            (button.superview?.enclosingScrollView)?.scrollToVisible(button.frame)
+        }
+    }
+    updateWorktreeSelection(scrollSelectedRowIntoView: false)
 
     currentKeyHandler = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
         if event.keyCode == 53 { cancelAndDismiss(); return nil }
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "w" { cancelAndDismiss(); return nil }
         if event.modifierFlags.contains(.command),
            event.charactersIgnoringModifiers == "[" { showPickPath(); return nil }
+        if event.keyCode == 126, !worktreeButtons.isEmpty {
+            selectedIndex = max(0, selectedIndex - 1)
+            updateWorktreeSelection(scrollSelectedRowIntoView: true)
+            return nil
+        }
+        if event.keyCode == 125, !worktreeButtons.isEmpty {
+            selectedIndex = min(worktreeButtons.count - 1, selectedIndex + 1)
+            updateWorktreeSelection(scrollSelectedRowIntoView: true)
+            return nil
+        }
+        if (event.keyCode == 36 || event.keyCode == 76), !worktreeButtons.isEmpty {
+            worktreeButtons[selectedIndex].performClick(nil)
+            return nil
+        }
         if let chars = event.charactersIgnoringModifiers, let digit = Int(chars),
            digit >= 1, digit <= worktrees.count {
             let wt = worktrees[digit - 1]
