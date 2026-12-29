@@ -73,6 +73,17 @@ guard HubBarWindow.fullscreenLevel(notched: true, hasNotifications: true).rawVal
 guard HubBarWindow.fullscreenLevel(notched: false, hasNotifications: false).rawValue < 0 else {
     fail("expected non-notched fullscreen bar to stay below normal windows")
 }
+// While the menu bar is revealed, its drop-down panels must draw over the dropped Hub Bar.
+let revealedLevel = HubBarWindow.fullscreenLevel(notched: true, hasNotifications: false, menuBarRevealed: true)
+guard revealedLevel == .floating else {
+    fail("expected revealed notched bar to sit below menu bar drop-downs, got \(revealedLevel.rawValue)")
+}
+guard HubBarWindow.fullscreenLevel(notched: true, hasNotifications: true, menuBarRevealed: true).rawValue < 0 else {
+    fail("expected revealed notched bar to stay below notifications")
+}
+guard HubBarWindow.fullscreenLevel(notched: false, hasNotifications: false, menuBarRevealed: true).rawValue < 0 else {
+    fail("expected revealed non-notched bar to stay below normal windows")
+}
 SWIFT
 
     swiftc -D HUB_BAR_TEST -O -o "$COMPILE_OUT/menu_bar_reveal_metric" \

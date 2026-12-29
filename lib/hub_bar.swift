@@ -1908,7 +1908,8 @@ class HubBarWindow: NSWindow {
         // kCGNormalWindowLevel = 0, notifications typically use 21+, 
         // so we use a negative value to ensure we stay below everything
         level = isFullscreen
-            ? HubBarWindow.fullscreenLevel(notched: hasNotch, hasNotifications: hasNotifications)
+            ? HubBarWindow.fullscreenLevel(notched: hasNotch, hasNotifications: hasNotifications,
+                                           menuBarRevealed: menuBarRevealedInFullscreen)
             : HubBarWindow.normalWindowLevel
     }
 
@@ -1921,8 +1922,11 @@ class HubBarWindow: NSWindow {
     // tall) on screen even while the menu bar is auto-hidden. A bar below it loses clicks in
     // that strip, so sit just above it. While a notification is showing, drop back below so the
     // banner stays visible.
-    static func fullscreenLevel(notched: Bool, hasNotifications: Bool) -> NSWindow.Level {
-        if notched && !hasNotifications { return NSWindow.Level(rawValue: 26) }
+    // While the menu bar is revealed the bar sits below that strip, so it no longer needs to
+    // outrank it. Drop to floating level so menu bar drop-downs (e.g. battery) draw over it.
+    static func fullscreenLevel(notched: Bool, hasNotifications: Bool,
+                                menuBarRevealed: Bool = false) -> NSWindow.Level {
+        if notched && !hasNotifications { return menuBarRevealed ? .floating : NSWindow.Level(rawValue: 26) }
         return NSWindow.Level(rawValue: -1)  // Well below normal windows
     }
 
